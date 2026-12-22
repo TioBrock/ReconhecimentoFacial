@@ -1,0 +1,53 @@
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class Settings(BaseSettings):
+    app_env: str = "development"
+    database_url: str = f"sqlite:///{ROOT / 'data' / 'attendance.db'}"
+    api_key: str = "change-me"
+    embedding_encryption_key: str = ""
+    deepface_home: str = str(ROOT / "data")
+    face_model: str = "SFace"
+    detector_backend: str = "dlib"
+    allow_non_adult_biometrics: bool = False
+    threshold_adult: float = 1.00
+    threshold_teen: float = 0.90
+    threshold_child: float = 0.80
+    match_margin: float = 0.05
+    threshold_sface_adult: float = 0.50
+    threshold_sface_teen: float = 0.48
+    threshold_sface_child: float = 0.45
+    threshold_auraface_adult: float = 0.55
+    threshold_auraface_teen: float = 0.52
+    threshold_auraface_child: float = 0.48
+    match_margin_sface: float = 0.02
+    match_margin_auraface: float = 0.02
+    match_aggregation: str = "prototype"
+    min_valid_frames: int = 3
+    anti_spoof_min_score: float = 0.50
+    min_face_size: int = 80
+    allow_background_faces: bool = False
+    adaptive_illumination: str = "auto"
+    enable_flip_tta: bool = True
+    multi_frame_fusion: str = "hybrid"
+    ort_intra_op_threads: int = 4
+    enrollment_min_templates: int = 5
+    enrollment_max_intra_distance: float = 0.60
+    enrollment_max_intra_distance_sface: float = 0.55
+    enrollment_max_intra_distance_auraface: float = 0.60
+    max_face_yaw_ratio: float = 0.55
+    max_face_roll_degrees: float = 25.0
+    require_anti_spoofing: bool = True
+    max_image_bytes: int = 8 * 1024 * 1024
+    max_images: int = 5
+
+    model_config = SettingsConfigDict(env_file=ROOT / ".env", env_file_encoding="utf-8")
+
+
+settings = Settings()
+

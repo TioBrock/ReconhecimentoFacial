@@ -1,0 +1,853 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Administração · Presença</title>
+  <style>
+    :root{
+      font:15px/1.5 ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+      color:#12233d;background:#f2f5fa;
+      --ink:#12233d;--muted:#53657f;--line:#d5dfec;
+      --blue:#1d4ed8;--blue-dark:#1e40af;--navy:#0c1f3d;
+      --green:#0f7657;--green-bg:#eaf9f2;
+      --amber:#92400e;--amber-bg:#fff8e6;
+      --red:#b4233b;--red-bg:#fff1f2;
+      color-scheme:light;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;min-width:320px;background:#f2f5fa;color:var(--ink)}
+    .wrap{width:min(1180px,100%);margin:0 auto;padding:1.25rem}
+    .head{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:1rem}
+    h1{margin:.15rem 0;color:var(--navy);font-size:1.6rem;letter-spacing:-.03em}
+    h2{margin:0 0 .7rem;color:var(--navy);font-size:1.05rem}
+    .hint{color:var(--muted);font-size:.84rem;margin:.3rem 0}
+    .card{min-width:0;padding:1.05rem;border:1px solid var(--line);border-radius:16px;background:#fff;box-shadow:0 12px 30px #0c1f3d0e;margin-bottom:1rem}
+    .grid-2{display:grid;grid-template-columns:1.15fr .85fr;gap:1rem;align-items:start}
+    .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:.75rem;margin-top:.75rem}
+    .stat{padding:.75rem;border:1px solid var(--line);border-radius:12px;background:#f8fafd}
+    .stat small{display:block;color:var(--muted);font-size:.78rem}
+    .stat strong{font-size:1.05rem;color:var(--navy)}
+    .row{display:flex;gap:.55rem;align-items:end;flex-wrap:wrap}
+    .field{display:grid;gap:.28rem;flex:1;min-width:155px}
+    .field label{font-size:.82rem;font-weight:700;color:#273e61}
+    input,select{font:inherit;width:100%;min-height:42px;padding:.52rem .72rem;border:1px solid #bdcce0;border-radius:10px;background:#fff;color:var(--ink)}
+    input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #2563eb66;outline-offset:2px}
+    button,.link{display:inline-flex;align-items:center;justify-content:center;gap:.35rem;min-height:42px;padding:.55rem .9rem;border:0;border-radius:10px;background:var(--blue);color:#fff;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
+    button:hover:not(:disabled),.link:hover{background:var(--blue-dark)}
+    button:disabled{opacity:.5;cursor:not-allowed}
+    button.secondary,.link.secondary{background:#e7eef8;color:#1f3659}
+    button.secondary:hover:not(:disabled){background:#d9e4f3}
+    button.danger{background:var(--red-bg);color:var(--red)}
+    button.sm{min-height:34px;padding:.3rem .62rem;font-size:.82rem}
+    .tabs{display:flex;gap:.45rem;flex-wrap:wrap;margin-bottom:.9rem}
+    .panel[hidden]{display:none}
+    .notice{padding:.6rem .8rem;border-radius:10px;background:#f1f5fb;color:#3b4f6b;font-size:.88rem;margin-top:.7rem;border:1px solid var(--line)}
+    .notice.ok{background:var(--green-bg);color:var(--green);border-color:#9de0c2}
+    .notice.warn{background:var(--amber-bg);color:var(--amber);border-color:#f2cf7c}
+    .notice.err{background:var(--red-bg);color:var(--red);border-color:#f3b5bd}
+    .badge{display:inline-flex;align-items:center;padding:.18rem .55rem;border-radius:999px;font-size:.76rem;font-weight:700;background:#eef2f7;color:#415570}
+    .badge.ok{background:var(--green-bg);color:var(--green)}
+    .badge.warn{background:var(--amber-bg);color:var(--amber)}
+    .badge.off{background:var(--red-bg);color:var(--red)}
+    .scroll{overflow-x:auto;margin-top:.75rem}
+    table{width:100%;border-collapse:collapse;font-size:.88rem}
+    th,td{padding:.6rem .45rem;border-bottom:1px solid #e5ecf4;text-align:left;vertical-align:middle}
+    th{color:#4b5f7a;font-size:.8rem;text-transform:uppercase;letter-spacing:.03em}
+    .actions{display:flex;gap:.35rem;flex-wrap:wrap}
+    .pager{display:flex;align-items:center;justify-content:space-between;gap:.6rem;margin-top:.75rem;flex-wrap:wrap;font-size:.86rem;color:var(--muted)}
+
+    /* Guided enrollment camera with fullscreen + grid + in-screen instructions */
+    .cam-wrap{position:relative;overflow:hidden;aspect-ratio:4/3;width:100%;border-radius:14px;background:#0c1f3d;isolation:isolate}
+    .cam-wrap:fullscreen{width:100vw;height:100vh;aspect-ratio:auto;border-radius:0;background:#050d1a}
+    .cam-wrap video{display:block;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+    .cam-wrap:fullscreen video{object-fit:contain;background:#050d1a}
+    .cam-placeholder{position:absolute;inset:0;display:grid;place-items:center;color:#dbeafe;text-align:center;padding:1.2rem;font-weight:600}
+    .cam-placeholder[hidden]{display:none}
+    .en-grid-layer{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .2s}
+    .cam-wrap.on.show-grid .en-grid-layer{opacity:1}
+    .en-grid-layer svg{width:100%;height:100%;display:block}
+    .cam-overlay{position:absolute;inset:0;display:none;place-items:center;pointer-events:none;z-index:2}
+    .cam-wrap.on .cam-overlay{display:grid}
+    .oval{width:min(50%,250px);height:68%;border:3px dashed #e2eeffd9;border-radius:48% 48% 44% 44%/42% 42% 50% 50%;box-shadow:0 0 0 9999px #0612242e;transition:border-color .2s,box-shadow .2s}
+    .cam-wrap:fullscreen .oval{width:min(38vmin,380px);height:min(54vmin,490px)}
+    .cam-wrap.pass .oval{border-style:solid;border-color:#34d399;box-shadow:0 0 0 9999px #06122436,0 0 28px #34d39977}
+    .cam-wrap.fail .oval{border-style:solid;border-color:#fb7185;box-shadow:0 0 0 9999px #06122436,0 0 28px #fb718577}
+    .cam-wrap.warn .oval{border-style:solid;border-color:#fbbf24;box-shadow:0 0 0 9999px #06122434,0 0 24px #fbbf2470}
+
+    .en-hud-top{position:absolute;top:10px;left:10px;right:10px;display:flex;align-items:center;justify-content:space-between;gap:.45rem;flex-wrap:wrap;z-index:4;pointer-events:none}
+    .en-hud-left,.en-hud-right{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}
+    .en-hud-right{pointer-events:auto}
+    .en-pill{display:inline-flex;align-items:center;gap:.35rem;padding:.34rem .68rem;border-radius:999px;border:1px solid #ffffff30;background:#07152bcc;color:#f1f5f9;font-size:.76rem;font-weight:800;backdrop-filter:blur(8px)}
+    .en-pill.ok{border-color:#34d39988;color:#d1fae5}
+    .en-pill.warn{border-color:#fbbf24aa;background:#3a2500cc;color:#fef3c7}
+    .en-pill.bad{border-color:#fb7185aa;background:#450a18cc;color:#ffe4e6}
+    .en-hud-btn{min-height:32px;padding:.26rem .62rem;border-radius:999px;border:1px solid #ffffff38;background:#07152bcc;color:#f8fafc;font-size:.75rem;font-weight:700;backdrop-filter:blur(8px)}
+    .en-hud-btn:hover:not(:disabled){background:#132a4fe6}
+    .en-hud-btn[aria-pressed="true"]{border-color:#60a5fa;background:#1e3a8acc}
+
+    .en-arrow-badge{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:none;align-items:center;justify-content:center;width:72px;height:72px;border-radius:50%;background:#091a33bf;border:2px solid #93c5fd;color:#fff;z-index:3;pointer-events:none}
+    .en-arrow-badge.visible{display:flex;animation:nudge 1.1s ease-in-out infinite}
+    .en-arrow-badge.left{left:18%}
+    .en-arrow-badge.right{left:82%}
+    .en-arrow-badge.center{top:24%;width:58px;height:58px}
+    .en-arrow-badge svg{width:40px;height:40px}
+    @keyframes nudge{0%,100%{transform:translate(-50%,-50%) scale(1)}50%{transform:translate(-50%,-50%) scale(1.09)}}
+
+    .countdown{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:4.5rem;font-weight:900;color:#fff;text-shadow:0 8px 28px #000000bb;z-index:5;pointer-events:none}
+    .countdown[hidden]{display:none}
+    .en-success-pop{position:absolute;inset:0;display:grid;place-items:center;background:#052e22d9;backdrop-filter:blur(6px);z-index:6;padding:1.25rem;text-align:center;color:#fff}
+    .en-success-pop[hidden]{display:none}
+    .en-success-card{display:grid;justify-items:center;gap:.55rem;max-width:380px}
+    .en-success-icon{display:grid;width:68px;height:68px;place-items:center;border-radius:50%;background:#10b981;color:#fff;font-size:2.2rem;font-weight:900;box-shadow:0 10px 30px #00000044}
+    .en-success-card h3{margin:.2rem 0 0;font-size:clamp(1.25rem,2.6vw,1.7rem);line-height:1.15}
+    .en-success-card p{margin:0;color:#d1fae5;font-size:.95rem}
+
+    .en-hud-bottom{position:absolute;left:10px;right:10px;bottom:10px;display:flex;flex-direction:column;align-items:center;gap:.4rem;z-index:4;pointer-events:none}
+    .en-dots{display:flex;gap:.35rem;padding:.24rem .6rem;border-radius:999px;background:#07152bcc;backdrop-filter:blur(6px)}
+    .en-dot{width:10px;height:10px;border-radius:50%;background:#ffffff40}
+    .en-dot.active{background:#60a5fa;transform:scale(1.2)}
+    .en-dot.done{background:#34d399}
+    .en-banner{max-width:min(96%,640px);padding:.5rem .95rem;border-radius:14px;border:1.5px solid #ffffff30;background:#081830d9;color:#fff;text-align:center;backdrop-filter:blur(10px)}
+    .cam-wrap.pass .en-banner{background:#064e3be8;border-color:#34d399}
+    .cam-wrap.fail .en-banner{background:#881337ea;border-color:#fb7185}
+    .cam-wrap.warn .en-banner{background:#713f12ea;border-color:#fbbf24}
+    .en-banner-title{font-size:clamp(.9rem,1.7vw,1.1rem);font-weight:800;line-height:1.15}
+    .en-banner-sub{font-size:.82rem;opacity:.93}
+    .en-fs-controls{display:none;gap:.5rem;pointer-events:auto;margin-top:.15rem}
+    .cam-wrap:fullscreen .en-fs-controls{display:flex;flex-wrap:wrap;justify-content:center}
+    .cam-wrap:fullscreen .en-banner-title{font-size:1.35rem}
+    .cam-wrap:fullscreen .en-banner-sub{font-size:1rem}
+
+    .steps{display:grid;grid-template-columns:repeat(5,1fr);gap:.4rem;margin:.75rem 0}
+    .step{padding:.5rem .35rem;border:1px solid var(--line);border-radius:10px;text-align:center;background:#f8fafd;font-size:.76rem;color:var(--muted)}
+    .step.active{border-color:var(--blue);background:#eff5ff;color:var(--blue);font-weight:700}
+    .step.done{border-color:#9de0c2;background:var(--green-bg);color:var(--green);font-weight:700}
+    .thumb{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;margin-top:.35rem;background:#e9eef6;transform:scaleX(-1)}
+    .thumb[hidden]{display:none}
+    .edit-box{margin-top:.9rem;padding:.85rem;border:1px solid var(--line);border-radius:12px;background:#f8fafd}
+    .edit-box[hidden]{display:none}
+    @media(max-width:860px){.grid-2{grid-template-columns:1fr}}
+    @media(max-width:600px){.wrap{padding:.75rem}.head{align-items:flex-start;flex-direction:column}.steps{grid-template-columns:repeat(2,1fr)}}
+    @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+  </style>
+</head>
+<body>
+<main class="wrap">
+  <header class="head">
+    <div>
+      <div class="hint">Presença · painel local</div>
+      <h1>Administração</h1>
+    </div>
+    <a class="link secondary" href="/">Abrir quiosque</a>
+  </header>
+
+  <section class="card" aria-label="Acesso administrativo">
+    <div class="row">
+      <div class="field"><label for="key">Chave da API (<code>API_KEY</code> do <code>.env</code>)</label><input id="key" type="password" autocomplete="off" placeholder="Cole a chave da API"></div>
+      <button id="toggle-key" class="secondary" type="button">Mostrar</button>
+      <button id="connect" type="button">Conectar</button>
+    </div>
+    <p class="hint">A chave fica apenas em memória nesta aba e não é salva no navegador.</p>
+    <div id="notice" class="notice" role="status" aria-live="polite">Informe a chave e clique em “Conectar”.</div>
+  </section>
+
+  <nav class="tabs" aria-label="Seções do painel">
+    <button type="button" data-tab="attendance">Presenças</button>
+    <button type="button" class="secondary" data-tab="people">Estudantes</button>
+    <button type="button" class="secondary" data-tab="enroll">Cadastro / Recaptura</button>
+    <button type="button" class="secondary" data-tab="diagnostics">Diagnóstico & LGPD</button>
+  </nav>
+
+  <!-- PRESENÇAS -->
+  <section id="tab-attendance" class="panel card">
+    <div class="row">
+      <h2 style="flex:1;margin:0">Presenças registradas</h2>
+      <span class="badge" id="att-total">0 registros</span>
+    </div>
+    <div class="row" style="margin-top:.75rem">
+      <div class="field" style="max-width:170px"><label for="day">Data</label><input id="day" type="date"></div>
+      <div class="field" style="max-width:190px"><label for="class-filter">Turma</label><input id="class-filter" placeholder="Todas"></div>
+      <div class="field"><label for="att-search">Buscar nome</label><input id="att-search" placeholder="Filtrar nesta data"></div>
+      <button id="load-attendance" type="button">Filtrar</button>
+      <button id="export-csv" class="secondary" type="button">Exportar CSV</button>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Nome</th><th>Turma</th><th>Data</th><th>Hora</th><th>Método</th><th>Dispositivo</th></tr></thead>
+        <tbody id="attendance-rows"></tbody>
+      </table>
+    </div>
+    <div class="pager">
+      <span id="att-page-info">Página 1 de 1</span>
+      <div class="actions">
+        <button id="att-prev" class="secondary sm" type="button">Anterior</button>
+        <button id="att-next" class="secondary sm" type="button">Próxima</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ESTUDANTES -->
+  <section id="tab-people" class="panel card" hidden>
+    <div class="row">
+      <h2 style="flex:1;margin:0">Estudantes e templates biométricos</h2>
+      <span class="badge" id="people-total">0 cadastros</span>
+    </div>
+    <div class="row" style="margin-top:.75rem">
+      <div class="field"><label for="people-search">Buscar nome, matrícula ou turma</label><input id="people-search" placeholder="Digite para filtrar"></div>
+      <button id="go-new-enroll" type="button">Novo estudante</button>
+    </div>
+    <div id="edit-box" class="edit-box" hidden>
+      <h2>Editar cadastro</h2>
+      <div class="row">
+        <div class="field"><label for="edit-name">Nome</label><input id="edit-name" maxlength="200"></div>
+        <div class="field"><label for="edit-class">Turma</label><input id="edit-class" maxlength="128"></div>
+        <div class="field"><label for="edit-ext">Matrícula / ID externo</label><input id="edit-ext" maxlength="128"></div>
+        <button id="edit-save" type="button">Salvar</button>
+        <button id="edit-cancel" class="secondary" type="button">Cancelar</button>
+      </div>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Nome</th><th>Faixa</th><th>Matrícula</th><th>Turma</th><th>Consentimento LGPD</th><th>Motor atual</th><th>Status</th><th>Ações</th></tr></thead>
+        <tbody id="people-rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- CADASTRO / RECAPTURA GUIADO -->
+  <section id="tab-enroll" class="panel card" hidden>
+    <h2>Cadastro / recaptura guiado de estudantes</h2>
+    <div id="minor-policy-banner" class="notice warn">Verificando política de biometria de menores…</div>
+    <p class="hint">Ao recapturar um cadastro existente, os templates antigos só são substituídos depois das 5 novas fotos aprovadas (troca atômica). Você pode abrir a câmera em <strong>tela cheia</strong> e concluir todas as fotos sem sair dela. Consulte <code>docs/juridico-lgpd-escolas.md</code> para os termos obrigatórios.</p>
+    <div class="grid-2" style="margin-top:.8rem">
+      <div>
+        <div class="cam-wrap show-grid" id="en-cam-wrap">
+          <video id="en-video" autoplay playsinline muted aria-label="Prévia da câmera para cadastro"></video>
+          <div class="cam-placeholder" id="en-placeholder">Ative a câmera para iniciar o cadastro guiado.</div>
+
+          <div class="en-grid-layer" aria-hidden="true">
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+              <line x1="33.33" y1="0" x2="33.33" y2="100" stroke="#ffffff40" stroke-width="0.22" stroke-dasharray="1.4 1.4"/>
+              <line x1="66.66" y1="0" x2="66.66" y2="100" stroke="#ffffff40" stroke-width="0.22" stroke-dasharray="1.4 1.4"/>
+              <line x1="0" y1="33.33" x2="100" y2="33.33" stroke="#ffffff40" stroke-width="0.22" stroke-dasharray="1.4 1.4"/>
+              <line x1="0" y1="66.66" x2="100" y2="66.66" stroke="#ffffff40" stroke-width="0.22" stroke-dasharray="1.4 1.4"/>
+              <line x1="50" y1="12" x2="50" y2="88" stroke="#93c5fd66" stroke-width="0.28"/>
+              <line x1="28" y1="42" x2="72" y2="42" stroke="#93c5fd88" stroke-width="0.3" stroke-dasharray="1.2 1.2"/>
+            </svg>
+          </div>
+
+          <div class="cam-overlay" aria-hidden="true">
+            <div class="oval"></div>
+          </div>
+
+          <div class="en-arrow-badge" id="en-arrow-badge" aria-hidden="true"></div>
+          <div class="countdown" id="en-countdown" hidden>3</div>
+          <div class="en-success-pop" id="en-success-pop" role="status" aria-live="polite" hidden>
+            <div class="en-success-card">
+              <div class="en-success-icon" aria-hidden="true">✓</div>
+              <h3>Aluno cadastrado com sucesso!</h3>
+              <p id="en-success-name"></p>
+              <button id="en-success-ok" type="button" style="background:#10b981;margin-top:.35rem">OK, continuar</button>
+            </div>
+          </div>
+
+          <div class="en-hud-top">
+            <div class="en-hud-left">
+              <span class="en-pill" id="en-step-pill">Etapa 1/5</span>
+              <span class="en-pill" id="en-light-pill" hidden>Luz…</span>
+            </div>
+            <div class="en-hud-right">
+              <button id="en-grid-toggle" class="en-hud-btn" type="button" aria-pressed="true">Grade</button>
+              <button id="en-fs-hud-btn" class="en-hud-btn" type="button">Tela cheia</button>
+            </div>
+          </div>
+
+          <div class="en-hud-bottom">
+            <div class="en-dots" aria-hidden="true">
+              <span class="en-dot active" id="en-dot-1"></span>
+              <span class="en-dot" id="en-dot-2"></span>
+              <span class="en-dot" id="en-dot-3"></span>
+              <span class="en-dot" id="en-dot-4"></span>
+              <span class="en-dot" id="en-dot-5"></span>
+            </div>
+            <div class="en-banner" role="status" aria-live="polite">
+              <div class="en-banner-title" id="en-arrow">Olhe de frente (expressão neutra)</div>
+              <div class="en-banner-sub" id="en-banner-sub">Centralize o rosto na linha dos olhos e clique em Capturar (ou Espaço).</div>
+            </div>
+            <div class="en-fs-controls">
+              <button id="en-fs-capture" type="button" disabled>Capturar foto 1 de 5</button>
+              <button id="en-fs-restart" class="secondary" type="button" hidden>Refazer</button>
+              <button id="en-fs-exit" class="secondary" type="button">Sair da tela cheia</button>
+            </div>
+          </div>
+        </div>
+        <div class="row" style="margin-top:.75rem">
+          <button id="en-start-cam" type="button">Ativar câmera</button>
+          <button id="en-stop-cam" class="secondary" type="button" disabled>Desligar câmera</button>
+          <button id="en-fullscreen-btn" class="secondary" type="button">Tela cheia</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="field">
+          <label for="en-select">Estudante / pessoa</label>
+          <select id="en-select"><option value="">Novo estudante</option></select>
+        </div>
+        <div class="row">
+          <div class="field"><label for="en-name">Nome</label><input id="en-name" maxlength="200" placeholder="Nome completo ou identificação"></div>
+          <div class="field" style="max-width:210px">
+            <label for="en-age">Faixa etária (ECA)</label>
+            <select id="en-age">
+              <option value="child">Criança (&lt; 12 anos)</option>
+              <option value="teen">Adolescente (12–17 anos)</option>
+              <option value="adult" selected>Adulto (18+)</option>
+            </select>
+          </div>
+        </div>
+        <div class="row">
+          <div class="field"><label for="en-class">Turma (opcional)</label><input id="en-class" maxlength="128" placeholder="Ex.: 5º A"></div>
+          <div class="field"><label for="en-ext">Matrícula (opcional)</label><input id="en-ext" maxlength="128" placeholder="ID externo"></div>
+        </div>
+
+        <div class="edit-box" id="en-consent-box">
+          <h2 style="font-size:.95rem;margin-bottom:.35rem">Registro de Consentimento LGPD (art. 8º e art. 14)</h2>
+          <p class="hint" style="margin-top:0">Obrigatório antes de capturar fotos de crianças/adolescentes. Armazene o termo assinado na secretaria e informe apenas o protocolo abaixo (não envie RG/CPF).</p>
+          <div class="row">
+            <div class="field"><label for="en-guardian-name">Responsável legal / titular</label><input id="en-guardian-name" maxlength="200" placeholder="Nome de quem assinou"></div>
+            <div class="field" style="max-width:190px">
+              <label for="en-guardian-rel">Vínculo</label>
+              <select id="en-guardian-rel">
+                <option value="pai">Pai</option>
+                <option value="mae">Mãe</option>
+                <option value="responsavel_legal">Responsável legal</option>
+                <option value="titular_adulto">Titular adulto (18+)</option>
+              </select>
+            </div>
+          </div>
+          <div class="row" style="margin-top:.45rem">
+            <div class="field" style="max-width:210px">
+              <label for="en-verify-method">Verificação</label>
+              <select id="en-verify-method">
+                <option value="assinatura_presencial">Assinatura presencial</option>
+                <option value="govbr">Assinatura Gov.br</option>
+                <option value="certificado_digital">Certificado digital</option>
+                <option value="portal_autenticado">Portal autenticado</option>
+              </select>
+            </div>
+            <div class="field"><label for="en-doc-ref">Protocolo do termo</label><input id="en-doc-ref" maxlength="128" placeholder="Ex.: TERM-2026-0042"></div>
+            <div class="field" style="max-width:110px"><label for="en-doc-ver">Versão</label><input id="en-doc-ver" maxlength="32" value="v1.0"></div>
+          </div>
+        </div>
+
+        <div class="steps" aria-label="Etapas das cinco fotos">
+          <div class="step active" id="en-step-1">1. Frente<img class="thumb" id="en-thumb-1" alt="" hidden></div>
+          <div class="step" id="en-step-2">2. ← Esq.<img class="thumb" id="en-thumb-2" alt="" hidden></div>
+          <div class="step" id="en-step-3">3. Dir. →<img class="thumb" id="en-thumb-3" alt="" hidden></div>
+          <div class="step" id="en-step-4">4. Leve sorriso<img class="thumb" id="en-thumb-4" alt="" hidden></div>
+          <div class="step" id="en-step-5">5. Frente (var.)<img class="thumb" id="en-thumb-5" alt="" hidden></div>
+        </div>
+        <p class="hint">A câmera é espelhada: siga a seta dentro da tela. Na foto 5, se usar óculos, vale variar (com/sem) ou mudar levemente a luz. Qualidade medida avalia nitidez/detecção da foto, não certeza de reconhecimento.</p>
+        <div id="en-feedback" class="notice" role="status" aria-live="polite">Preencha os dados e ative a câmera para tirar 5 fotos com contagem regressiva.</div>
+        <div class="row" style="margin-top:.75rem">
+          <button id="en-capture" type="button" disabled>Capturar foto 1 de 5</button>
+          <button id="en-restart" class="secondary" type="button" hidden>Refazer do zero</button>
+          <button id="en-cancel" class="danger" type="button" hidden>Cancelar</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- DIAGNÓSTICO -->
+  <section id="tab-diagnostics" class="panel card" hidden>
+    <div class="row">
+      <h2 style="flex:1;margin:0">Diagnóstico do serviço</h2>
+      <button id="refresh-health" class="secondary sm" type="button">Atualizar</button>
+    </div>
+    <div id="diag-grid" class="stats"></div>
+    <div class="notice warn" style="margin-top:.9rem">
+      <strong>Privacidade, LGPD e licenças:</strong> Imagens existem apenas em memória e vetores ficam cifrados com Fernet no SQLite. Para uso escolar com crianças e adolescentes, é obrigatória aprovação jurídica/DPO, RIPD, consentimento específico e em destaque do responsável legal (LGPD art. 14), alternativa sem biometria e recadastro periódico. Consulte <code>docs/juridico-lgpd-escolas.md</code> e <code>docs/modelos.md</code>.
+    </div>
+  </section>
+</main>
+
+<script>
+const $=s=>document.querySelector(s);
+const PAGE_SIZE=25;
+const ENROLL_TOTAL=5;
+let people=[],attendanceAll=[],attPage=1,editingId=null,minorBiometricsAllowed=false;
+let enStream=null,enPersonId=null,enIsNew=false,enCount=0,enBusy=false,enLightTimer=null,enLightTip='';
+const AGE_LABELS={child:'Criança (<12)',teen:'Adolescente (12–17)',adult:'Adulto (18+)'};
+const STEPS=[
+  {title:'Olhe de frente (expressão neutra)',sub:'Mantenha o rosto centralizado na linha dos olhos.',arrow:''},
+  {title:'Vire levemente para ← esquerda',sub:'Gire só um pouco o rosto seguindo a seta.',arrow:'left'},
+  {title:'Vire levemente para direita →',sub:'Gire só um pouco o rosto seguindo a seta.',arrow:'right'},
+  {title:'Olhe de frente com leve sorriso',sub:'Mantenha a cabeça reta e dentro do contorno.',arrow:''},
+  {title:'Frente (variação de luz ou óculos)',sub:'Se usar óculos, tire com ou sem eles para melhorar a robustez.',arrow:''}
+];
+const ARROWS={
+  left:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m6-6-6 6 6 6"/></svg>',
+  right:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>'
+};
+
+const api=async(path,options={})=>fetch(path,{...options,headers:{'X-API-Key':$('#key').value.trim(),...(options.headers||{})}});
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function notice(text,tone=''){const el=$('#notice');el.textContent=text;el.className='notice'+(tone?' '+tone:'')}
+function enFeedback(text,tone=''){
+  const el=$('#en-feedback');el.textContent=text;el.className='notice'+(tone?' '+tone:'');
+  $('#en-banner-sub').textContent=text;
+}
+function parseError(data,fallback){if(typeof data?.detail==='string')return data.detail;if(data?.detail?.message)return data.detail.message;return fallback}
+
+function showTab(name){
+  if(name!=='enroll'&&enStream)stopEnCamera(false);
+  document.querySelectorAll('.panel').forEach(p=>p.hidden=p.id!==`tab-${name}`);
+  document.querySelectorAll('[data-tab]').forEach(b=>b.className=b.dataset.tab===name?'':'secondary');
+  if(name==='attendance'&&$('#key').value.trim())loadAttendance();
+  if(name==='people'&&$('#key').value.trim())loadPeople();
+  if(name==='enroll'){loadHealth().catch(()=>{});if($('#key').value.trim())syncEnrollSelect()}
+  if(name==='diagnostics')loadHealth();
+}
+
+async function loadAttendance(){
+  try{
+    const q=new URLSearchParams({day:$('#day').value});
+    const cls=$('#class-filter').value.trim();if(cls)q.set('class_name',cls);
+    const r=await api('/attendance?'+q);
+    if(!r.ok)throw new Error(`Falha ao carregar presenças (${r.status})`);
+    attendanceAll=await r.json();
+    attPage=1;renderAttendance();
+  }catch(e){notice(e.message,'err')}
+}
+
+function renderAttendance(){
+  const term=$('#att-search').value.trim().toLocaleLowerCase('pt-BR');
+  const filtered=attendanceAll.filter(x=>(x.name+' '+(x.class_name||'')).toLocaleLowerCase('pt-BR').includes(term));
+  $('#att-total').textContent=`${filtered.length} registro${filtered.length===1?'':'s'}`;
+  const pages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE));
+  attPage=Math.min(attPage,pages);
+  const slice=filtered.slice((attPage-1)*PAGE_SIZE,attPage*PAGE_SIZE);
+  const body=$('#attendance-rows');body.replaceChildren();
+  if(!slice.length){
+    const tr=document.createElement('tr'),td=document.createElement('td');
+    td.colSpan=6;td.textContent='Nenhuma presença encontrada.';tr.append(td);body.append(tr);
+  }else{
+    slice.forEach(x=>{
+      const tr=document.createElement('tr');
+      [x.name,x.class_name||'—',x.date,new Date(x.recorded_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),x.method,x.device_id||'—'].forEach(v=>{
+        const td=document.createElement('td');td.textContent=v;tr.append(td);
+      });
+      body.append(tr);
+    });
+  }
+  $('#att-page-info').textContent=`Página ${attPage} de ${pages}`;
+  $('#att-prev').disabled=attPage<=1;
+  $('#att-next').disabled=attPage>=pages;
+}
+
+async function exportCsv(){
+  try{
+    const q=new URLSearchParams({day:$('#day').value});
+    const cls=$('#class-filter').value.trim();if(cls)q.set('class_name',cls);
+    const r=await api('/attendance/export?'+q);
+    if(!r.ok)throw new Error(`Falha ao exportar CSV (${r.status})`);
+    const url=URL.createObjectURL(await r.blob()),a=document.createElement('a');
+    a.href=url;a.download=`presencas-${$('#day').value}.csv`;a.click();URL.revokeObjectURL(url);
+    notice('CSV exportado com sucesso.','ok');
+  }catch(e){notice(e.message,'err')}
+}
+
+async function loadPeople(){
+  try{
+    const r=await api('/people');
+    if(!r.ok)throw new Error(`Falha ao carregar pessoas (${r.status})`);
+    people=await r.json();renderPeople();syncEnrollSelect();
+  }catch(e){notice(e.message,'err')}
+}
+
+function renderPeople(){
+  const q=$('#people-search').value.trim().toLocaleLowerCase('pt-BR');
+  const filtered=people.filter(p=>(p.name+' '+(p.class_name||'')+' '+(p.external_id||'')).toLocaleLowerCase('pt-BR').includes(q));
+  $('#people-total').textContent=`${filtered.length} cadastro${filtered.length===1?'':'s'}`;
+  const body=$('#people-rows');body.replaceChildren();
+  if(!filtered.length){
+    const tr=document.createElement('tr'),td=document.createElement('td');
+    td.colSpan=8;td.textContent='Nenhum estudante encontrado.';tr.append(td);body.append(tr);return;
+  }
+  filtered.forEach(p=>{
+    const tr=document.createElement('tr');
+    const c=p.face_templates_current_engine||0;
+    [p.name,AGE_LABELS[p.age_group]||p.age_group,p.external_id||'—',p.class_name||'—'].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.append(td)});
+
+    const tdConsent=document.createElement('td'),bCon=document.createElement('span');
+    if(p.consent_revoked_at){bCon.className='badge off';bCon.textContent='Revogado'}
+    else if(p.consent_valid){bCon.className='badge ok';bCon.textContent=`Assinado (${p.consent_document_ref||'OK'})`}
+    else if(p.age_group==='adult'){bCon.className='badge';bCon.textContent='Pendente (opcional)'}
+    else{bCon.className='badge warn';bCon.textContent='Pendente (obrig.)'}
+    tdConsent.append(bCon);tr.append(tdConsent);
+
+    const tdEngine=document.createElement('td'),bEng=document.createElement('span');
+    bEng.className='badge '+(c>=ENROLL_TOTAL?'ok':'warn');
+    bEng.textContent=c>=ENROLL_TOTAL?`Atualizado (${c})`:`Recapturar (${c}/${ENROLL_TOTAL})`;
+    tdEngine.append(bEng);tr.append(tdEngine);
+
+    const tdStatus=document.createElement('td'),bAct=document.createElement('span');
+    bAct.className='badge '+(p.active?'ok':'off');
+    bAct.textContent=p.active?'Ativo':'Inativo';
+    tdStatus.append(bAct);tr.append(tdStatus);
+
+    const tdAct=document.createElement('td'),acts=document.createElement('div');acts.className='actions';
+    const bEdit=document.createElement('button');bEdit.className='secondary sm';bEdit.textContent='Editar';bEdit.onclick=()=>openEdit(p);
+    const bRecap=document.createElement('button');bRecap.className='secondary sm';bRecap.textContent='Recapturar';bRecap.onclick=()=>{showTab('enroll');$('#en-select').value=String(p.id);onSelectEnrollPerson()};
+    const bTog=document.createElement('button');bTog.className='secondary sm';bTog.textContent=p.active?'Desativar':'Ativar';bTog.onclick=()=>updatePerson(p.id,{active:!p.active});
+    const bRev=document.createElement('button');bRev.className='secondary sm';bRev.textContent='Revogar biometria';bRev.onclick=async()=>{if(!confirm(`Revogar consentimento e excluir os vetores biométricos de ${p.name}? O estudante permanece cadastrado para presença sem biometria.`))return;const r=await api(`/people/${p.id}/consent/revoke`,{method:'POST'});if(r.ok){notice('Consentimento revogado e vetores biométricos excluídos.','ok');loadPeople()}else notice(`Falha ao revogar (${r.status})`,'err')};
+    const bDel=document.createElement('button');bDel.className='danger sm';bDel.textContent='Excluir';bDel.onclick=async()=>{if(!confirm(`Excluir ${p.name}, templates e presenças?`))return;const r=await api('/people/'+p.id,{method:'DELETE'});if(r.ok){notice('Cadastro excluído.','ok');loadPeople()}else notice(`Falha ao excluir (${r.status})`,'err')};
+    acts.append(bEdit,bRecap,bTog,bRev,bDel);tdAct.append(acts);tr.append(tdAct);
+    body.append(tr);
+  });
+}
+
+function openEdit(p){
+  editingId=p.id;$('#edit-name').value=p.name;$('#edit-class').value=p.class_name||'';$('#edit-ext').value=p.external_id||'';$('#edit-box').hidden=false;
+}
+$('#edit-cancel').onclick=()=>{editingId=null;$('#edit-box').hidden=true};
+$('#edit-save').onclick=async()=>{
+  if(!editingId)return;
+  await updatePerson(editingId,{name:$('#edit-name').value.trim(),class_name:$('#edit-class').value.trim()||null,external_id:$('#edit-ext').value.trim()||null});
+  editingId=null;$('#edit-box').hidden=true;
+};
+
+async function updatePerson(id,data){
+  const r=await api('/people/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  if(!r.ok){const e=await r.json().catch(()=>({}));notice(parseError(e,`Falha ao atualizar (${r.status})`),'err');return}
+  notice('Cadastro atualizado.','ok');loadPeople();
+}
+
+function syncEnrollSelect(){
+  const sel=$('#en-select'),prev=sel.value;
+  sel.replaceChildren();
+  const fresh=document.createElement('option');fresh.value='';fresh.textContent='Novo estudante';sel.append(fresh);
+  people.forEach(p=>{
+    const opt=document.createElement('option');opt.value=String(p.id);
+    const c=p.face_templates_current_engine||0;
+    const age=AGE_LABELS[p.age_group]||p.age_group;
+    opt.textContent=`${p.name} (${age}) · ${c>=ENROLL_TOTAL?'atualizado ('+c+')':'recapturar ('+c+'/'+ENROLL_TOTAL+')'}`;
+    sel.append(opt);
+  });
+  sel.value=prev;
+  onSelectEnrollPerson();
+}
+
+function onSelectEnrollPerson(){
+  if(enPersonId)return;
+  const p=people.find(item=>String(item.id)===$('#en-select').value);
+  $('#en-name').value=p?.name||'';$('#en-name').readOnly=Boolean(p);
+  $('#en-age').value=p?.age_group||'adult';$('#en-age').disabled=Boolean(p);
+  $('#en-class').value=p?.class_name||'';$('#en-class').readOnly=Boolean(p);
+  $('#en-ext').value=p?.external_id||'';$('#en-ext').readOnly=Boolean(p);
+  $('#en-guardian-name').value=p?.guardian_name||'';
+  $('#en-guardian-rel').value=p?.guardian_relation||((p?.age_group||'adult')==='adult'?'titular_adulto':'responsavel_legal');
+  $('#en-verify-method').value=p?.guardian_verification_method||'assinatura_presencial';
+  $('#en-doc-ref').value=p?.consent_document_ref||'';
+  $('#en-doc-ver').value=p?.consent_version||'v1.0';
+  updateEnUi();
+}
+
+function updateEnArrow(dir){
+  const el=$('#en-arrow-badge');
+  el.className='en-arrow-badge';
+  if(!enStream||!dir||!ARROWS[dir]){el.innerHTML='';return}
+  el.innerHTML=ARROWS[dir];
+  el.classList.add('visible',dir);
+}
+
+function updateEnUi(){
+  for(let i=1;i<=ENROLL_TOTAL;i++){
+    const el=$(`#en-step-${i}`),dot=$(`#en-dot-${i}`);
+    el.classList.toggle('done',i<=enCount);
+    el.classList.toggle('active',i===enCount+1&&enCount<ENROLL_TOTAL);
+    dot.classList.toggle('done',i<=enCount);
+    dot.classList.toggle('active',i===enCount+1&&enCount<ENROLL_TOTAL);
+  }
+  const step=enCount<ENROLL_TOTAL?STEPS[enCount]:null;
+  $('#en-step-pill').textContent=step?`Etapa ${enCount+1}/${ENROLL_TOTAL}`:`Concluído ${ENROLL_TOTAL}/${ENROLL_TOTAL}`;
+  $('#en-arrow').textContent=step?step.title:'Cadastro concluído!';
+  if(step&&!enBusy)$('#en-banner-sub').textContent=enLightTip||step.sub;
+  updateEnArrow(step?step.arrow:'');
+  const label=step?`Capturar foto ${enCount+1} de ${ENROLL_TOTAL}`:'Concluído';
+  const disabled=enBusy||!enStream||!$('#en-name').value.trim()||enCount>=ENROLL_TOTAL;
+  $('#en-capture').textContent=label;$('#en-capture').disabled=disabled;
+  $('#en-fs-capture').textContent=label;$('#en-fs-capture').disabled=disabled;
+  $('#en-cancel').hidden=!enPersonId;
+  $('#en-restart').hidden=!enPersonId;
+  $('#en-fs-restart').hidden=!enPersonId;
+  $('#en-select').disabled=Boolean(enPersonId);
+}
+
+function updateEnLight(){
+  const v=$('#en-video');
+  if(!enStream||v.readyState<2||!v.videoWidth)return;
+  const cw=64,ch=48,c=document.createElement('canvas');c.width=cw;c.height=ch;
+  const ctx=c.getContext('2d');ctx.drawImage(v,0,0,cw,ch);
+  const px=ctx.getImageData(0,0,cw,ch).data;
+  let faceSum=0,faceN=0,bgSum=0,bgN=0,clipHi=0,clipLo=0;
+  for(let y=0;y<ch;y++){
+    for(let x=0;x<cw;x++){
+      const i=(y*cw+x)*4,lum=0.299*px[i]+0.587*px[i+1]+0.114*px[i+2];
+      if(x>=18&&x<46&&y>=10&&y<40){faceSum+=lum;faceN++;if(lum>245)clipHi++;if(lum<10)clipLo++}
+      else{bgSum+=lum;bgN++}
+    }
+  }
+  const f=faceSum/Math.max(faceN,1),b=bgSum/Math.max(bgN,1),hi=clipHi/Math.max(faceN,1),lo=clipLo/Math.max(faceN,1);
+  const lp=$('#en-light-pill');lp.hidden=false;
+  let cls='ok',txt='Luz ideal',tip='';
+  if(b-f>60&&f<98){cls='warn';txt='Contraluz';tip='Evite janela ou luz forte atrás de você.'}
+  else if(f<52||lo>0.45){cls='bad';txt='Pouca luz';tip='Ambiente muito escuro: melhore a iluminação frontal.'}
+  else if(f<78){cls='warn';txt='Luz baixa';tip='Aproxime-se de uma fonte de luz frontal.'}
+  else if(f>212||hi>0.26){cls='bad';txt='Luz estourada';tip='Reduza a iluminação direta sobre o rosto.'}
+  else if(f>188||hi>0.14){cls='warn';txt='Luz forte';tip='Suavize a luz frontal se possível.'}
+  lp.className=`en-pill ${cls}`;lp.textContent=txt;
+  enLightTip=tip;
+  const wrap=$('#en-cam-wrap');
+  if(!enBusy&&!wrap.classList.contains('pass')&&!wrap.classList.contains('fail')){
+    wrap.classList.toggle('warn',cls!=='ok');
+    if(tip)$('#en-banner-sub').textContent=tip;
+    else if(enCount<ENROLL_TOTAL)$('#en-banner-sub').textContent=STEPS[enCount].sub;
+  }
+}
+
+function clearThumbs(){
+  for(let i=1;i<=ENROLL_TOTAL;i++){const img=$(`#en-thumb-${i}`);img.hidden=true;img.removeAttribute('src')}
+}
+
+async function startEnCamera(){
+  if(!$('#key').value.trim()){notice('Conecte-se com a API_KEY antes de cadastrar.','warn');return}
+  try{
+    if(!navigator.mediaDevices?.getUserMedia)throw new Error('Abra em localhost ou HTTPS para usar a câmera.');
+    const attempts=[
+      {video:{width:{ideal:1280},height:{ideal:720},facingMode:'user'},audio:false},
+      {video:{width:{ideal:640},height:{ideal:480},facingMode:'user'},audio:false},
+      {video:true,audio:false}
+    ];
+    let lastErr=null;
+    for(const constraints of attempts){
+      try{enStream=await navigator.mediaDevices.getUserMedia(constraints);break}
+      catch(e){lastErr=e}
+    }
+    if(!enStream)throw lastErr||new Error('Não foi possível abrir a câmera.');
+    $('#en-video').srcObject=enStream;await $('#en-video').play();
+    $('#en-placeholder').hidden=true;
+    $('#en-cam-wrap').classList.add('on');
+    $('#en-start-cam').disabled=true;$('#en-stop-cam').disabled=false;
+    enLightTimer=setInterval(updateEnLight,450);
+    updateEnUi();
+  }catch(e){
+    let msg=e.message;
+    if(e.name==='NotAllowedError')msg='Permissão de câmera bloqueada pelo navegador.';
+    else if(e.name==='NotFoundError')msg='Nenhuma câmera encontrada neste dispositivo.';
+    else if(e.name==='NotReadableError')msg='A câmera está em uso por outro aplicativo ou outra aba (ex.: aba do quiosque /). Feche-a e tente novamente.';
+    else if(e.name==='OverconstrainedError')msg='A câmera não aceitou a resolução solicitada.';
+    enFeedback(`Não foi possível ativar a câmera: ${msg}`,'err');
+  }
+}
+
+function stopEnCamera(cancelPending=true){
+  $('#en-success-pop').hidden=true;
+  if(enLightTimer){clearInterval(enLightTimer);enLightTimer=null}
+  if(cancelPending&&enPersonId)cancelEnrollment();
+  enStream?.getTracks().forEach(t=>t.stop());enStream=null;$('#en-video').srcObject=null;
+  $('#en-placeholder').hidden=false;
+  $('#en-light-pill').hidden=true;
+  $('#en-cam-wrap').classList.remove('on','pass','fail','warn');
+  $('#en-start-cam').disabled=false;$('#en-stop-cam').disabled=true;
+  updateEnUi();
+}
+
+async function toggleEnFullscreen(){
+  const wrap=$('#en-cam-wrap');
+  try{
+    if(document.fullscreenElement)await document.exitFullscreen();
+    else if(wrap.requestFullscreen)await wrap.requestFullscreen();
+  }catch{}
+}
+function syncEnFsLabel(){
+  const active=document.fullscreenElement===$('#en-cam-wrap');
+  $('#en-fs-hud-btn').textContent=active?'Sair':'Tela cheia';
+  $('#en-fullscreen-btn').textContent=active?'Sair da tela cheia':'Tela cheia';
+}
+
+async function runCountdown(){
+  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const cd=$('#en-countdown');cd.hidden=false;
+  for(const n of [3,2,1]){cd.textContent=String(n);await sleep(600)}
+  cd.hidden=true;
+}
+
+async function captureEnrollmentPhoto(){
+  if(enBusy||!enStream||!$('#en-name').value.trim())return;
+  $('#en-success-pop').hidden=true;
+  enBusy=true;updateEnUi();
+  $('#en-cam-wrap').classList.remove('pass','fail','warn');
+  enFeedback(`Prepare-se: ${STEPS[enCount].title}…`);
+  try{
+    await runCountdown();
+    const v=$('#en-video');
+    const c=document.createElement('canvas');
+    const w=Math.min(v.videoWidth,1280);
+    c.width=w;c.height=Math.round(v.videoHeight*w/v.videoWidth);
+    c.getContext('2d').drawImage(v,0,0,c.width,c.height);
+    const blob=await new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error('Falha ao capturar imagem.')),'image/jpeg',0.9));
+    const thumbUrl=c.toDataURL('image/jpeg',0.55);
+
+    if(!enPersonId){
+      const ageGroup=$('#en-age').value;
+      const gName=$('#en-guardian-name').value.trim();
+      const docRef=$('#en-doc-ref').value.trim();
+      if(ageGroup!=='adult'&&(!gName||!docRef)){
+        throw new Error('Para crianças e adolescentes, preencha o responsável legal e o protocolo do termo assinado (LGPD art. 14).');
+      }
+      const selectedId=Number($('#en-select').value);
+      if(selectedId){enPersonId=selectedId;enIsNew=false}
+      else{
+        const cr=await api('/people',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('#en-name').value.trim(),age_group:ageGroup,class_name:$('#en-class').value.trim()||null,external_id:$('#en-ext').value.trim()||null,active:false})});
+        const person=await cr.json();
+        if(!cr.ok)throw new Error(parseError(person,`Erro HTTP ${cr.status}`));
+        enPersonId=person.id;enIsNew=true;
+      }
+      if(gName&&docRef){
+        const cg=await api(`/people/${enPersonId}/consent`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({guardian_name:gName,guardian_relation:$('#en-guardian-rel').value,guardian_verification_method:$('#en-verify-method').value,consent_document_ref:docRef,consent_version:$('#en-doc-ver').value.trim()||'v1.0'})});
+        const cgData=await cg.json();
+        if(!cg.ok)throw new Error(parseError(cgData,`Falha ao registrar consentimento (${cg.status})`));
+      }
+    }
+    const form=new FormData();
+    form.append('files',new File([blob],`enroll-${enCount+1}.jpg`,{type:'image/jpeg'}));
+    const q=new URLSearchParams();
+    if(enCount===0)q.set('begin','true');
+    if(enCount===ENROLL_TOTAL-1)q.set('finalize','true');
+    const r=await api(`/people/${enPersonId}/faces?${q}`,{method:'POST',body:form});
+    const data=await r.json();
+    if(!r.ok)throw new Error(parseError(data,`Erro HTTP ${r.status}`));
+
+    enCount++;
+    const thumb=$(`#en-thumb-${enCount}`);thumb.src=thumbUrl;thumb.hidden=false;
+    $('#en-cam-wrap').classList.add('pass');
+    const qual=Math.round((data.quality||0)*100);
+    if(enCount===ENROLL_TOTAL){
+      const savedName=$('#en-name').value.trim();
+      $('#en-success-name').textContent=`${savedName} · ${ENROLL_TOTAL} fotos aprovadas`;
+      $('#en-success-pop').hidden=false;
+      enFeedback(`Aluno cadastrado com sucesso! ${savedName} (${ENROLL_TOTAL} fotos aprovadas, última qualidade ${qual}/100).`,'ok');
+      notice(`Aluno cadastrado com sucesso: ${savedName}.`,'ok');
+      enPersonId=null;enIsNew=false;enCount=0;clearThumbs();
+      await loadPeople();
+    }else{
+      enFeedback(`Foto ${enCount} aprovada · qualidade ${qual}/100. Agora: ${STEPS[enCount].title}.`,'ok');
+    }
+  }catch(e){
+    $('#en-cam-wrap').classList.add('fail');
+    enFeedback(`Foto não aprovada: ${e.message} Tente novamente.`,'err');
+  }finally{
+    enBusy=false;updateEnUi();
+  }
+}
+
+async function cancelEnrollment(){
+  const id=enPersonId,isNew=enIsNew;
+  enPersonId=null;enIsNew=false;enCount=0;clearThumbs();
+  $('#en-cam-wrap').classList.remove('pass','fail','warn');
+  if(id){try{await api(isNew?`/people/${id}`:`/people/${id}/faces/cancel`,{method:isNew?'DELETE':'POST'})}catch{}}
+  enFeedback('Sequência cancelada. Cadastros anteriores válidos foram preservados.');
+  updateEnUi();await loadPeople();
+}
+
+async function restartEnrollment(){
+  const selectedId=$('#en-select').value;
+  await cancelEnrollment();
+  $('#en-select').value=selectedId;
+  onSelectEnrollPerson();
+}
+
+async function loadHealth(){
+  try{
+    const r=await fetch('/health'),h=await r.json();
+    const items=[
+      ['Status',h.status],
+      ['Modelos',h.models_loaded?'Carregados':'Pendentes'],
+      ['Engine',h.engine],
+      ['Versão',h.model_version||'—'],
+      ['Anti-spoof',h.anti_spoofing_enabled?`Ligado (score ≥ ${h.anti_spoof_min_score})`:'Desligado'],
+      ['Agregação',h.matching_aggregation||'—'],
+      ['Limiar adulto (cosseno)',h.threshold_adult],
+      ['Margem mínima',h.match_margin],
+      ['Quadros válidos mín.',h.min_valid_frames],
+      ['Fotos mín. cadastro',h.enrollment_min_templates||'—'],
+      ['Rosto mín. (px)',h.min_face_size||'—'],
+      ['Rostos ao fundo',h.allow_background_faces?'Permitido (dominante)':'Bloqueado (estrito)'],
+      ['Iluminação adaptativa',h.adaptive_illumination||'padrão'],
+      ['Fusão multi-quadro',h.multi_frame_fusion||'voto por maioria'],
+      ['TTA flip horizontal',h.enable_flip_tta?'Ativo':'Desligado'],
+      ['Biometria menores',h.allow_non_adult_biometrics?'Habilitada (exige termo)':'Bloqueada por padrão']
+    ];
+    minorBiometricsAllowed=Boolean(h.allow_non_adult_biometrics);
+    const mp=$('#minor-policy-banner');
+    if(mp){
+      mp.className='notice '+(minorBiometricsAllowed?'ok':'warn');
+      mp.textContent=minorBiometricsAllowed
+        ?'Biometria de crianças/adolescentes habilitada com trava de consentimento: é obrigatório registrar o termo assinado do responsável legal antes de capturar as 5 fotos (LGPD art. 14).'
+        :'Biometria de crianças e adolescentes está bloqueada por padrão (ALLOW_NON_ADULT_BIOMETRICS=false). Só habilite após parecer jurídico, RIPD e termos assinados (docs/juridico-lgpd-escolas.md).';
+    }
+    const grid=$('#diag-grid');grid.replaceChildren();
+    items.forEach(([k,v])=>{
+      const d=document.createElement('div');d.className='stat';
+      const sm=document.createElement('small');sm.textContent=k;
+      const st=document.createElement('strong');st.textContent=String(v);
+      d.append(sm,st);grid.append(d);
+    });
+  }catch{
+    $('#diag-grid').textContent='API indisponível.';
+  }
+}
+
+$('#connect').onclick=async()=>{
+  const r=await api('/people');
+  if(!r.ok){notice('Chave inválida ou API indisponível.','err');return}
+  people=await r.json();
+  notice('Conectado. Chave mantida apenas em memória.','ok');
+  showTab('attendance');
+};
+$('#toggle-key').onclick=()=>{const i=$('#key'),show=i.type==='password';i.type=show?'text':'password';$('#toggle-key').textContent=show?'Ocultar':'Mostrar'};
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+$('#load-attendance').onclick=loadAttendance;
+$('#att-search').oninput=()=>{attPage=1;renderAttendance()};
+$('#att-prev').onclick=()=>{if(attPage>1){attPage--;renderAttendance()}};
+$('#att-next').onclick=()=>{attPage++;renderAttendance()};
+$('#export-csv').onclick=exportCsv;
+$('#people-search').oninput=renderPeople;
+$('#go-new-enroll').onclick=()=>{showTab('enroll');$('#en-select').value='';onSelectEnrollPerson()};
+$('#en-select').onchange=onSelectEnrollPerson;
+$('#en-age').onchange=()=>{if($('#en-age').value!=='adult'&&$('#en-guardian-rel').value==='titular_adulto')$('#en-guardian-rel').value='responsavel_legal';if($('#en-age').value==='adult')$('#en-guardian-rel').value='titular_adulto'};
+$('#en-name').oninput=updateEnUi;
+$('#en-start-cam').onclick=startEnCamera;
+$('#en-stop-cam').onclick=()=>stopEnCamera(false);
+$('#en-grid-toggle').onclick=()=>{const on=$('#en-cam-wrap').classList.toggle('show-grid');$('#en-grid-toggle').setAttribute('aria-pressed',String(on))};
+$('#en-fullscreen-btn').onclick=toggleEnFullscreen;
+$('#en-fs-hud-btn').onclick=toggleEnFullscreen;
+$('#en-fs-exit').onclick=toggleEnFullscreen;
+$('#en-capture').onclick=captureEnrollmentPhoto;
+$('#en-fs-capture').onclick=captureEnrollmentPhoto;
+$('#en-cancel').onclick=cancelEnrollment;
+$('#en-success-ok').onclick=()=>{$('#en-success-pop').hidden=true;$('#en-cam-wrap').classList.remove('pass');updateEnUi()};
+$('#en-restart').onclick=restartEnrollment;
+$('#en-fs-restart').onclick=restartEnrollment;
+$('#refresh-health').onclick=loadHealth;
+document.addEventListener('fullscreenchange',syncEnFsLabel);
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT'||e.target.tagName==='TEXTAREA')return;
+  if(!$('#tab-enroll').hidden&&enStream&&!enBusy&&(e.code==='Space'||e.key==='Enter')){e.preventDefault();captureEnrollmentPhoto()}
+});
+window.addEventListener('pagehide',()=>stopEnCamera(false));
+$('#day').value=new Date().toISOString().slice(0,10);
+</script>
+</body>
+</html>

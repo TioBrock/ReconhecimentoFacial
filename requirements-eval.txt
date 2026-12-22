@@ -1,0 +1,3 @@
+# Optional dependencies for public LFW code-path evaluation only.
+scikit-learn==1.8.0
+Pillow==13.0.0

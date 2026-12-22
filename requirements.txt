@@ -1,0 +1,17 @@
+# Python 3.14.11; Dlib is built from source using the CMake wheel.
+fastapi==0.135.1
+uvicorn[standard]==0.41.0
+SQLAlchemy==2.0.48
+pydantic-settings==2.13.1
+cryptography==46.0.5
+python-multipart==0.0.22
+deepface==0.0.106
+opencv-contrib-python-headless==5.1.0.95
+onnxruntime==1.32.0
+cmake==4.2.1
+dlib==20.0.1
+
+# Development and evaluation dependencies
+pytest==9.0.2
+httpx==0.28.1
+
