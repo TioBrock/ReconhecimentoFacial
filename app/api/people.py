@@ -1,13 +1,14 @@
 from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.auth import Auth
 from app.config import settings
 from app.engine.deepface_engine import face_engine
 from app.storage.crypto import decrypt_embedding, encrypt_embedding
@@ -16,15 +17,16 @@ from app.storage.models import Attendance, FaceTemplate, PendingFaceTemplate, Pe
 from app.matching.matcher import cosine_distance, enrollment_max_intra_distance_for, invalidate_embedding_cache
 
 router = APIRouter(prefix="/people", tags=["people"])
-
-
-def require_api_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
-    if x_api_key != settings.api_key:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="API key inválida")
-
-
-Auth = Annotated[None, Depends(require_api_key)]
 Db = Annotated[Session, Depends(get_db)]
+
+
+def _get_person_for_auth(db: Session, auth: Auth, person_id: int) -> Person:
+    person = db.scalar(
+        select(Person).where(Person.id == person_id, Person.school_id == auth.school_id)
+    )
+    if person is None:
+        raise HTTPException(status_code=404, detail="Pessoa não encontrada")
+    return person
 
 
 class PersonCreate(BaseModel):
@@ -85,10 +87,11 @@ def person_json(person: Person) -> dict:
 
 
 @router.post("", status_code=201)
-def create_person(payload: PersonCreate, db: Db, _: Auth) -> dict:
+def create_person(payload: PersonCreate, db: Db, auth: Auth) -> dict:
+    auth.require_scope("enroll")
     if payload.age_group != "adult" and not settings.allow_non_adult_biometrics:
         raise HTTPException(status_code=403, detail="Cadastro de menores está desabilitado")
-    person = Person(**payload.model_dump())
+    person = Person(school_id=auth.school_id, **payload.model_dump())
     db.add(person)
     try:
         db.commit()
@@ -100,16 +103,18 @@ def create_person(payload: PersonCreate, db: Db, _: Auth) -> dict:
 
 
 @router.get("")
-def list_people(db: Db, _: Auth) -> list[dict]:
-    people = db.scalars(select(Person).order_by(Person.name)).all()
+def list_people(db: Db, auth: Auth) -> list[dict]:
+    auth.require_scope("read")
+    people = db.scalars(
+        select(Person).where(Person.school_id == auth.school_id).order_by(Person.name)
+    ).all()
     return [person_json(person) for person in people]
 
 
 @router.patch("/{person_id}")
-def patch_person(person_id: int, payload: PersonPatch, db: Db, _: Auth) -> dict:
-    person = db.get(Person, person_id)
-    if person is None:
-        raise HTTPException(status_code=404, detail="Pessoa não encontrada")
+def patch_person(person_id: int, payload: PersonPatch, db: Db, auth: Auth) -> dict:
+    auth.require_scope("enroll")
+    person = _get_person_for_auth(db, auth, person_id)
     changes = payload.model_dump(exclude_unset=True)
     if "name" in changes and changes["name"] is not None:
         changes["name"] = changes["name"].strip()
@@ -139,10 +144,9 @@ def patch_person(person_id: int, payload: PersonPatch, db: Db, _: Auth) -> dict:
 
 
 @router.post("/{person_id}/consent")
-def grant_consent(person_id: int, payload: ConsentGrant, db: Db, _: Auth) -> dict:
-    person = db.get(Person, person_id)
-    if person is None:
-        raise HTTPException(status_code=404, detail="Estudante/pessoa não encontrada")
+def grant_consent(person_id: int, payload: ConsentGrant, db: Db, auth: Auth) -> dict:
+    auth.require_scope("enroll")
+    person = _get_person_for_auth(db, auth, person_id)
     guardian_name = payload.guardian_name.strip()
     doc_ref = payload.consent_document_ref.strip()
     if not guardian_name or not doc_ref:
@@ -165,10 +169,9 @@ def grant_consent(person_id: int, payload: ConsentGrant, db: Db, _: Auth) -> dic
 
 
 @router.post("/{person_id}/consent/revoke")
-def revoke_consent(person_id: int, db: Db, _: Auth) -> dict:
-    person = db.get(Person, person_id)
-    if person is None:
-        raise HTTPException(status_code=404, detail="Estudante/pessoa não encontrada")
+def revoke_consent(person_id: int, db: Db, auth: Auth) -> dict:
+    auth.require_scope("enroll")
+    person = _get_person_for_auth(db, auth, person_id)
     person.consent_revoked_at = datetime.now(timezone.utc)
     person.active = False
     person.non_biometric_fallback = True
@@ -184,14 +187,13 @@ def revoke_consent(person_id: int, db: Db, _: Auth) -> dict:
 async def enroll_faces(
     person_id: int,
     db: Db,
-    _: Auth,
+    auth: Auth,
     files: Annotated[list[UploadFile], File()],
     finalize: Annotated[bool, Query()] = False,
     begin: Annotated[bool, Query()] = False,
 ) -> dict:
-    person = db.get(Person, person_id)
-    if person is None:
-        raise HTTPException(status_code=404, detail="Estudante/pessoa não encontrada")
+    auth.require_scope("enroll")
+    person = _get_person_for_auth(db, auth, person_id)
     if person.age_group != "adult":
         if not settings.allow_non_adult_biometrics:
             raise HTTPException(
@@ -264,23 +266,21 @@ async def enroll_faces(
 
 
 @router.post("/{person_id}/faces/cancel", status_code=204)
-def cancel_face_enrollment(person_id: int, db: Db, _: Auth) -> None:
-    person = db.get(Person, person_id)
-    if person is None:
-        raise HTTPException(status_code=404, detail="Pessoa não encontrada")
+def cancel_face_enrollment(person_id: int, db: Db, auth: Auth) -> None:
+    auth.require_scope("enroll")
+    person = _get_person_for_auth(db, auth, person_id)
     db.execute(delete(PendingFaceTemplate).where(PendingFaceTemplate.person_id == person.id,
         PendingFaceTemplate.engine == face_engine.name, PendingFaceTemplate.model_version == face_engine.model_version))
     db.commit()
 
 
 @router.delete("/{person_id}", status_code=204)
-def delete_person(person_id: int, db: Db, _: Auth) -> None:
-    person = db.get(Person, person_id)
-    if person is None:
-        raise HTTPException(status_code=404, detail="Pessoa não encontrada")
+def delete_person(person_id: int, db: Db, auth: Auth) -> None:
+    auth.require_scope("enroll")
+    person = _get_person_for_auth(db, auth, person_id)
     db.execute(delete(PendingFaceTemplate).where(PendingFaceTemplate.person_id == person_id))
-    db.execute(delete(Attendance).where(Attendance.person_id == person_id))
-    db.execute(update(RecognitionEvent).where(RecognitionEvent.person_id == person_id).values(person_id=None))
+    db.execute(delete(Attendance).where(Attendance.person_id == person_id, Attendance.school_id == auth.school_id))
+    db.execute(update(RecognitionEvent).where(RecognitionEvent.person_id == person_id, RecognitionEvent.school_id == auth.school_id).values(person_id=None))
     db.delete(person)
     db.commit()
     invalidate_embedding_cache()

@@ -10,6 +10,9 @@ if env_path.exists():
     raise SystemExit(".env já existe; não vou sobrescrever segredos existentes")
 env_path.write_text(
     "APP_ENV=development\n"
+    f"DEFAULT_SCHOOL_ID=default\n"
+    "ENABLE_ADMIN_UI=true\n"
+    "ENABLE_DOCS=true\n"
     f"API_KEY={secrets.token_urlsafe(32)}\n"
     f"EMBEDDING_ENCRYPTION_KEY={Fernet.generate_key().decode('ascii')}\n"
     f"DATABASE_URL=sqlite:///{root / 'data' / 'attendance.db'}\n"

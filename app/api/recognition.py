@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.people import require_api_key
+from app.api.auth import Auth
 from app.config import settings
 from app.engine.deepface_engine import face_engine
 from app.matching.matcher import classify, consensus, rank_people
@@ -22,20 +22,25 @@ from app.storage.models import Attendance, FaceTemplate, Person, RecognitionEven
 router = APIRouter(tags=["recognition", "attendance"])
 _last_unknown_event: dict[str, float] = {}
 UNKNOWN_EVENT_INTERVAL_SECONDS = 30
-Auth = Annotated[None, Depends(require_api_key)]
 Db = Annotated[Session, Depends(get_db)]
 
 
 @router.post("/recognize")
 async def recognize(
     db: Db,
-    _: Auth,
+    auth: Auth,
     files: Annotated[list[UploadFile], File()],
     device_id: Annotated[str | None, Query(max_length=128)] = None,
 ) -> dict:
+    auth.require_scope("recognize")
     if not 3 <= len(files) <= settings.max_images:
         raise HTTPException(status_code=422, detail=f"Envie de 3 a {settings.max_images} quadros")
-    active_people = db.scalars(select(Person).where(Person.active.is_(True))).all()
+    active_people = db.scalars(
+        select(Person).where(
+            Person.active.is_(True),
+            Person.school_id == auth.school_id,
+        )
+    ).all()
     people = [
         person for person in active_people
         if any(
@@ -111,13 +116,14 @@ async def recognize(
     event = None
     log_event = decision["status"] != "unknown"
     if decision["status"] == "unknown":
-        event_key = device_id or "local-web"
+        event_key = f"{auth.school_id}:{device_id or 'local-web'}"
         now = monotonic()
         log_event = now - _last_unknown_event.get(event_key, 0) >= UNKNOWN_EVENT_INTERVAL_SECONDS
         if log_event:
             _last_unknown_event[event_key] = now
     if log_event:
         event = RecognitionEvent(
+            school_id=auth.school_id,
             result=decision["status"],
             person_id=person.id if person else None,
             distance=decision["distance"],
@@ -132,11 +138,26 @@ async def recognize(
     already_recorded = False
     if decision["status"] == "recognized" and person is not None:
         today = date.today()
-        exists = db.scalar(select(Attendance.id).where(Attendance.person_id == person.id, Attendance.date == today))
+        exists = db.scalar(
+            select(Attendance.id).where(
+                Attendance.school_id == auth.school_id,
+                Attendance.person_id == person.id,
+                Attendance.date == today,
+            )
+        )
         if exists:
             already_recorded = True
         else:
-            db.add(Attendance(person_id=person.id, date=today, distance=decision["distance"], method="face", device_id=device_id))
+            db.add(
+                Attendance(
+                    school_id=auth.school_id,
+                    person_id=person.id,
+                    date=today,
+                    distance=decision["distance"],
+                    method="face",
+                    device_id=device_id,
+                )
+            )
             try:
                 db.commit()
                 recorded = True
@@ -147,7 +168,16 @@ async def recognize(
     return {
         "recognition_id": event.id if event else None,
         "result": decision["status"],
-        "person": ({"id": person.id, "name": person.name, "class_name": person.class_name} if person else None),
+        "person": (
+            {
+                "id": person.id,
+                "external_id": person.external_id,
+                "name": person.name,
+                "class_name": person.class_name,
+            }
+            if person
+            else None
+        ),
         "distance": decision["distance"],
         "margin": decision["margin"],
         "latency_ms": latency_ms,
@@ -166,11 +196,20 @@ async def recognize(
 @router.get("/attendance")
 def get_attendance(
     db: Db,
-    _: Auth,
+    auth: Auth,
     day: date = Query(default_factory=date.today),
     class_name: str | None = None,
 ) -> list[dict]:
-    query = select(Attendance, Person).join(Person, Person.id == Attendance.person_id).where(Attendance.date == day)
+    auth.require_scope("read")
+    query = (
+        select(Attendance, Person)
+        .join(Person, Person.id == Attendance.person_id)
+        .where(
+            Attendance.school_id == auth.school_id,
+            Person.school_id == auth.school_id,
+            Attendance.date == day,
+        )
+    )
     if class_name:
         query = query.where(Person.class_name == class_name)
     rows = db.execute(query.order_by(Person.name)).all()
@@ -193,11 +232,20 @@ def get_attendance(
 @router.get("/attendance/export")
 def export_attendance(
     db: Db,
-    _: Auth,
+    auth: Auth,
     day: date = Query(default_factory=date.today),
     class_name: str | None = None,
 ) -> StreamingResponse:
-    query = select(Attendance, Person).join(Person, Person.id == Attendance.person_id).where(Attendance.date == day)
+    auth.require_scope("read")
+    query = (
+        select(Attendance, Person)
+        .join(Person, Person.id == Attendance.person_id)
+        .where(
+            Attendance.school_id == auth.school_id,
+            Person.school_id == auth.school_id,
+            Attendance.date == day,
+        )
+    )
     if class_name:
         query = query.where(Person.class_name == class_name)
     rows = db.execute(query.order_by(Person.name)).all()

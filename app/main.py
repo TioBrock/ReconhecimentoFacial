@@ -1,16 +1,21 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
+from app.api.credentials import router as credentials_router
 from app.api.people import router as people_router
 from app.api.recognition import router as recognition_router
 from app.config import settings
 from app.engine.deepface_engine import face_engine
 from app.storage.database import Base, engine
-from app.storage.migrations import migrate_sqlite_consent_columns, migrate_sqlite_model_version
+from app.storage.migrations import (
+    migrate_sqlite_consent_columns,
+    migrate_sqlite_model_version,
+    migrate_sqlite_multitenant,
+)
 from app.storage import models  # noqa: F401 - registers SQLAlchemy models
 
 
@@ -19,29 +24,45 @@ async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
     migrate_sqlite_model_version(engine)
     migrate_sqlite_consent_columns(engine)
+    migrate_sqlite_multitenant(engine)
     face_engine.warmup()
     yield
 
 
-app = FastAPI(title="Face Attendance", version="0.1.0", lifespan=lifespan)
+app = FastAPI(
+    title="Face Attendance",
+    version="0.2.0",
+    lifespan=lifespan,
+    docs_url="/docs" if settings.enable_docs else None,
+    redoc_url="/redoc" if settings.enable_docs else None,
+    openapi_url="/openapi.json" if settings.enable_docs else None,
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["X-API-Key", "Content-Type"],
+    allow_headers=["X-API-Key", "X-School-Id", "Content-Type"],
 )
+app.include_router(credentials_router)
 app.include_router(people_router)
 app.include_router(recognition_router)
 
 
+def _require_admin_ui() -> None:
+    if not settings.enable_admin_ui:
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
 @app.get("/", include_in_schema=False)
 def index() -> FileResponse:
+    _require_admin_ui()
     return FileResponse(Path(__file__).parent / "web" / "index.html")
 
 
 @app.get("/admin", include_in_schema=False)
 def admin() -> FileResponse:
+    _require_admin_ui()
     return FileResponse(Path(__file__).parent / "web" / "admin.html")
 
 
