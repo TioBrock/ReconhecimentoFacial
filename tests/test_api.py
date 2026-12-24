@@ -9,13 +9,21 @@ from sqlalchemy.pool import StaticPool
 
 from app.api import people as people_api
 from app.api import recognition as recognition_api
+from app.api.auth import hash_api_key
 from app.config import settings
 from app.engine.deepface_engine import FaceAnalysis, face_engine
 from app.main import app
 from app.matching.matcher import invalidate_embedding_cache
 from app.storage.crypto import encrypt_embedding
 from app.storage.database import Base, get_db
-from app.storage.models import Attendance, FaceTemplate, PendingFaceTemplate, Person, RecognitionEvent
+from app.storage.models import (
+    ApiCredential,
+    Attendance,
+    FaceTemplate,
+    PendingFaceTemplate,
+    Person,
+    RecognitionEvent,
+)
 
 
 @pytest.fixture()
@@ -286,3 +294,177 @@ def test_minor_requires_guardian_consent_and_revoke_wipes_biometrics(client_and_
         assert db.get(Person, sid) is not None
         assert db.scalars(select(FaceTemplate).where(FaceTemplate.person_id == sid)).all() == []
         assert db.scalars(select(PendingFaceTemplate).where(PendingFaceTemplate.person_id == sid)).all() == []
+
+
+def _make_credential(Session, school_id: str, scopes: str = "read,enroll,recognize", raw_key: str | None = None) -> str:
+    key = raw_key or f"fr_test_{school_id}_{len(scopes)}_{scopes}"
+    with Session() as db:
+        db.add(ApiCredential(school_id=school_id, label="test", key_hash=hash_api_key(key), scopes=scopes, active=True))
+        db.commit()
+    return key
+
+
+def test_scoped_credentials_enforce_school_and_scopes(client_and_db):
+    client, Session = client_and_db
+    key_a = _make_credential(Session, "school-a")
+    key_b_read = _make_credential(Session, "school-b", "read")
+
+    # Tenant credential derives its school even without X-School-Id
+    r = client.post(
+        "/people",
+        json={"name": "Ana A", "age_group": "adult", "external_id": "mat-1"},
+        headers={"X-API-Key": key_a},
+    )
+    assert r.status_code == 201
+    assert r.json()["external_id"] == "mat-1"
+
+    # Cannot use a credential pretending to be another school
+    r = client.post(
+        "/people",
+        json={"name": "Intrusa", "age_group": "adult"},
+        headers={"X-API-Key": key_a, "X-School-Id": "school-b"},
+    )
+    assert r.status_code == 403
+
+    # Read-only credential cannot enroll
+    r = client.post(
+        "/people",
+        json={"name": "Sem permissão", "age_group": "adult"},
+        headers={"X-API-Key": key_b_read},
+    )
+    assert r.status_code == 403
+    assert client.get("/people", headers={"X-API-Key": key_b_read}).status_code == 200
+    assert client.get("/people", headers={"X-API-Key": key_b_read}).json() == []
+
+    # Same external_id is allowed in another school (composite uniqueness)
+    r = client.post(
+        "/people",
+        json={"name": "Beto B", "age_group": "adult", "external_id": "mat-1"},
+        headers={**AUTH, "X-School-Id": "school-b"},
+    )
+    assert r.status_code == 201
+    list_a = client.get("/people", headers={"X-API-Key": key_a}).json()
+    list_b = client.get("/people", headers={"X-API-Key": key_b_read}).json()
+    assert [p["name"] for p in list_a] == ["Ana A"]
+    assert [p["name"] for p in list_b] == ["Beto B"]
+
+    # Duplicate external_id within same school still conflicts
+    r = client.post(
+        "/people",
+        json={"name": "Outra Ana", "age_group": "adult", "external_id": "mat-1"},
+        headers={"X-API-Key": key_a},
+    )
+    assert r.status_code == 409
+
+    # Person from another school is not accessible through ID
+    person_b_id = list_b[0]["id"]
+    assert client.patch(
+        f"/people/{person_b_id}",
+        json={"name": "Alterada"},
+        headers={"X-API-Key": key_a},
+    ).status_code == 404
+
+
+def test_credentials_endpoint_master_only_and_revocation(client_and_db):
+    client, _ = client_and_db
+    created = client.post(
+        "/credentials",
+        json={"school_id": "school-x", "label": "Quiosque", "scopes": ["read", "recognize"]},
+        headers=AUTH,
+    )
+    assert created.status_code == 201
+    body = created.json()
+    key = body["api_key"]
+    assert key.startswith("fr_")
+    assert body["scopes"] == ["read", "recognize"]
+
+    # Cannot create credentials with a school-scoped credential
+    denied = client.post(
+        "/credentials",
+        json={"school_id": "school-y"},
+        headers={"X-API-Key": key},
+    )
+    assert denied.status_code == 403
+
+    # Scoped credential can only use its school and scopes
+    assert client.get("/people", headers={"X-API-Key": key}).status_code == 200
+    assert client.post(
+        "/people",
+        json={"name": "Sem escopo", "age_group": "adult"},
+        headers={"X-API-Key": key},
+    ).status_code == 403
+    assert client.get("/people", headers={**AUTH, "X-School-Id": "school-x"}).status_code == 200
+
+    # Revoking credential takes effect immediately
+    assert client.delete(f"/credentials/{body['id']}", headers=AUTH).status_code == 204
+    assert client.get("/people", headers={"X-API-Key": key}).status_code == 401
+
+
+def test_recognition_isolation_and_external_id(client_and_db, monkeypatch):
+    client, Session = client_and_db
+    key_a = _make_credential(Session, "school-a")
+    key_b = _make_credential(Session, "school-b")
+    pa = client.post(
+        "/people",
+        json={"name": "Aluno A", "age_group": "adult", "external_id": "mat-9"},
+        headers={"X-API-Key": key_a},
+    ).json()["id"]
+    pb = client.post(
+        "/people",
+        json={"name": "Aluno B", "age_group": "adult", "external_id": "mat-9"},
+        headers={"X-API-Key": key_b},
+    ).json()["id"]
+
+    with Session() as db:
+        for person_id, school_id, vector in ((pa, "school-a", [0.0, 1.0]), (pb, "school-b", [1.0, 0.0])):
+            db.add(
+                FaceTemplate(
+                    person_id=person_id,
+                    engine=face_engine.name,
+                    model_version=face_engine.model_version,
+                    embedding=encrypt_embedding(vector),
+                    quality=0.9,
+                )
+            )
+        db.commit()
+    invalidate_embedding_cache()
+
+    monkeypatch.setattr(
+        face_engine,
+        "analyze",
+        lambda *_a, **_k: FaceAnalysis(embedding=[1.0, 0.0], quality=0.9, anti_spoof_passed=True),
+    )
+
+    # Probe matches school B's student but must NOT recognize school A's student
+    res_a = client.post(
+        "/recognize",
+        files=[_img("1.jpg"), _img("2.jpg"), _img("3.jpg")],
+        headers={"X-API-Key": key_a},
+    )
+    assert res_a.status_code == 200
+    assert res_a.json()["result"] == "unknown"
+    assert res_a.json()["attendance_recorded"] is False
+
+    res_b = client.post(
+        "/recognize?device_id=portaria-b",
+        files=[_img("1.jpg"), _img("2.jpg"), _img("3.jpg")],
+        headers={"X-API-Key": key_b},
+    )
+    assert res_b.status_code == 200
+    body_b = res_b.json()
+    assert body_b["result"] == "recognized"
+    assert body_b["person"]["external_id"] == "mat-9"
+    assert body_b["attendance_recorded"] is True
+
+    # Attendance is scoped to school B only
+    assert client.get("/attendance", headers={"X-API-Key": key_a}).json() == []
+    attendance_b = client.get("/attendance", headers={"X-API-Key": key_b}).json()
+    assert len(attendance_b) == 1 and attendance_b[0]["person_id"] == pb
+
+
+def test_admin_ui_can_be_disabled(client_and_db, monkeypatch):
+    client, _ = client_and_db
+    assert client.get("/admin").status_code == 200
+    monkeypatch.setattr(settings, "enable_admin_ui", False)
+    assert client.get("/admin").status_code == 404
+    assert client.get("/").status_code == 404

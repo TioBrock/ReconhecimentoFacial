@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     app_env: str = "development"
     database_url: str = f"sqlite:///{ROOT / 'data' / 'attendance.db'}"
     api_key: str = "change-me"
+    default_school_id: str = "default"
+    enable_admin_ui: bool = True
+    enable_docs: bool = True
     embedding_encryption_key: str = ""
     deepface_home: str = str(ROOT / "data")
     face_model: str = "SFace"

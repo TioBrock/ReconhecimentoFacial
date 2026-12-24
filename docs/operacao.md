@@ -39,6 +39,11 @@ ativos. Em caso de cancelamento ou falha, nenhum cadastro válido é perdido.
 ## Rotas principais (administrativas exigem `X-API-Key`)
 
 - `GET /health` — status, engine, versão, anti-spoof e parâmetros públicos
+- `POST /credentials` — cria credencial escopada por escola (somente chave
+  mestra); `GET /credentials` lista e `DELETE /credentials/{id}` revoga
+- Para integração multi-escola, prefira credenciais por escola criadas com
+  `scripts/create_credential.py --school-id <uuid> --scopes ...`; nunca
+  reutilize a chave mestra no backend do Íris
 - `POST /people` — cria pessoa (menores bloqueados por padrão)
 - `GET /people` — lista pessoas e contagem de templates no motor atual
 - `PATCH /people/{id}` — atualiza nome, turma, matrícula ou status ativo

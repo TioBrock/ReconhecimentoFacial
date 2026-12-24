@@ -98,8 +98,23 @@ baixado durante requisições HTTP.
 
 ## Principais rotas da API
 
-Todas as rotas (exceto `/health`) exigem o header `X-API-Key` igual a `API_KEY`
-no `.env`.
+Todas as rotas (exceto `/health`) exigem o header `X-API-Key`. A chave mestra
+definida em `API_KEY` mantém acesso administrativo local e pode operar em nome
+de uma escola via `X-School-Id` (padrão `DEFAULT_SCHOOL_ID`). Para integração
+multi-escola, crie credenciais escopadas por escola:
+
+```bash
+.venv/bin/python scripts/create_credential.py \
+  --school-id <uuid-da-escola> --scopes read,enroll,recognize
+```
+
+Uma credencial escopada só acessa a própria escola: se `X-School-Id` for
+enviado e divergir, a API responde `403`. Escopos disponíveis: `read`
+(consultas), `enroll` (cadastro/consentimento) e `recognize` (reconhecimento).
+A chave crua é exibida uma única vez; o banco guarda apenas SHA-256.
+
+Para operação atrás do Íris, defina `ENABLE_ADMIN_UI=false` e, se desejado,
+`ENABLE_DOCS=false`; a administração deve ocorrer pelo Íris.
 
 | Rota | Função |
 | --- | --- |
@@ -115,6 +130,9 @@ no `.env`.
 | `POST /recognize` | Recebe 3–5 quadros JPEG/PNG; grava presença única/dia só se `recognized` |
 | `GET /attendance` | Consulta presenças por `day=YYYY-MM-DD` e `class_name` |
 | `GET /attendance/export` | Exporta CSV protegido contra *formula injection* |
+| `POST /credentials` | Cria credencial escopada por escola (somente chave mestra) |
+| `GET /credentials` | Lista credenciais sem expor a chave crua (somente chave mestra) |
+| `DELETE /credentials/{id}` | Revoga credencial imediatamente (somente chave mestra) |
 
 ---
 
@@ -122,6 +140,10 @@ no `.env`.
 
 | Variável | Padrão | Descrição |
 | --- | --- | --- |
+| `API_KEY` | gerado por `scripts/init_secret.py` | Chave mestra administrativa (roteamento opcional por `X-School-Id`) |
+| `DEFAULT_SCHOOL_ID` | `default` | Escola usada pela chave mestra quando `X-School-Id` não é enviado |
+| `ENABLE_ADMIN_UI` | `true` | Serve `/` e `/admin`; definir `false` na nuvem |
+| `ENABLE_DOCS` | `true` | Serve `/docs`, `/redoc` e `/openapi.json`; definir `false` se não desejar expor o schema |
 | `FACE_MODEL` | `SFace` | `SFace` (padrão) ou `AuraFace` (opcional) |
 | `REQUIRE_ANTI_SPOOFING` | `true` | Exige MiniFASNet ONNX em toda captura |
 | `ALLOW_NON_ADULT_BIOMETRICS` | `false` | Bloqueia cadastro de menores por padrão |
