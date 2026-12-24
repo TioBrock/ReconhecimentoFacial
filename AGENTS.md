@@ -7,7 +7,8 @@ mede a câmera final e não inclui um conjunto autorizado da população real.
 ## Ambiente e inicialização
 
 - Fedora 44, CPython 3.14.11, CPU.
-- FastAPI, SQLAlchemy e SQLite.
+- FastAPI, SQLAlchemy e PostgreSQL (nuvem/produção) com SQLite como fallback local/testes.
+- Driver PostgreSQL `psycopg` 3 (`psycopg[binary]`).
 - OpenCV SFace + YuNet para embedding, detecção e alinhamento facial.
 - DeepFace 0.0.106 e Dlib 20.0.1 para o passo FasNet anti-spoof.
 - OpenCV contrib headless 5.1.0.95 e ONNX Runtime 1.32.0.
@@ -23,6 +24,9 @@ python3 -m venv .venv
 `data/`, `.env`, embeddings, pesos e relatórios são locais e ignorados pelo
 Git. Nunca copie segredos para logs, documentação ou respostas. Faça backup
 protegido da chave Fernet; perdê-la torna os embeddings cifrados ilegíveis.
+Em produção, `DATABASE_URL` aponta para PostgreSQL gerenciado com TLS; o motor
+cria/migra o schema no startup. Para migrar dados do SQLite legado use
+`scripts/migrate_sqlite_to_postgres.py` mantendo a mesma chave Fernet no destino.
 
 ## Regras de privacidade e reconhecimento
 
@@ -54,11 +58,12 @@ protegido da chave Fernet; perdê-la torna os embeddings cifrados ilegíveis.
 - `app/api/`: rotas e validação HTTP.
 - `app/engine/`: detecção, qualidade, anti-spoof e embedding.
 - `app/matching/`: distância, limiares e consenso entre quadros.
-- `app/storage/`: SQLAlchemy e cifragem Fernet.
+- `app/storage/`: SQLAlchemy, engine PostgreSQL/SQLite, migrações e cifragem Fernet.
 - `app/web/`: captura no navegador e feedback de estado.
-- `scripts/`: download de pesos, preparação LFW e avaliação.
+- `scripts/`: download de pesos, preparação LFW, avaliação, credenciais e migração SQLite → PostgreSQL.
 - `docs/`: operação, modelos, UX e medições.
-- `data/`: SQLite, pesos e conjuntos de avaliação; nunca versionar.
+- `data/`: SQLite de fallback local, pesos e conjuntos de avaliação; nunca versionar.
+- `DATABASE_URL`: PostgreSQL em nuvem (variável de ambiente/segredo; nunca versionar o valor real).
 
 ## API
 

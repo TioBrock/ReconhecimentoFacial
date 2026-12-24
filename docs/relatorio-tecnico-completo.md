@@ -13,18 +13,18 @@
 
 ## 1. Visão geral e ficha técnica (resumo estruturado para humanos e máquinas)
 
-O sistema realiza **identificação biométrica facial aberta (open-set 1:N)** inteiramente local (offline em CPU), recebendo uma rajada de 3 a 5 quadros JPEG/PNG em memória via HTTP, validando detecção, enquadramento, qualidade, iluminação adaptativa e anti-spoofing, gerando vetores numéricos normalizados (*embeddings*), comparando contra protótipos cifrados no banco SQLite e registrando no máximo **uma presença por pessoa por data** apenas quando há reconhecimento consistente.
+O sistema realiza **identificação biométrica facial aberta (open-set 1:N)** com inferência local (CPU), recebendo uma rajada de 3 a 5 quadros JPEG/PNG em memória via HTTP, validando detecção, enquadramento, qualidade, iluminação adaptativa e anti-spoofing, gerando vetores numéricos normalizados (*embeddings*), comparando contra protótipos cifrados no banco configurado (PostgreSQL em produção/nuvem ou SQLite local) e registrando no máximo **uma presença por pessoa por data** apenas quando há reconhecimento consistente.
 
 ```yaml
 system:
   name: "Face Attendance"
-  api_version: "0.1.0"
-  execution_mode: "100% local / CPU / offline (sem nuvem)"
+  api_version: "0.2.0"
+  execution_mode: "inferência local em CPU; persistência PostgreSQL em nuvem ou SQLite local"
   runtime:
     os: "Fedora 44"
     python: "3.14.11"
     web_framework: "FastAPI 0.135.1 + Uvicorn 0.41.0"
-    orm_db: "SQLAlchemy 2.0.48 + SQLite (PRAGMA foreign_keys=ON)"
+    orm_db: "SQLAlchemy 2.0.48 + PostgreSQL/psycopg 3 (nuvem) ou SQLite (fallback local; PRAGMA foreign_keys=ON)"
     inference_runtime: "ONNX Runtime 1.32.0 (CPUExecutionProvider, ORT_ENABLE_ALL)"
     vision_lib: "OpenCV contrib headless 5.1.0.95"
     crypto: "cryptography 46.0.5 (Fernet)"
@@ -50,7 +50,7 @@ system:
     manual_operator_override_endpoint: false
     external_image_egress: false
   automated_tests:
-    pytest_passed: 19
+    pytest_passed: 31
 ```
 
 ---
@@ -72,9 +72,9 @@ system:
 │   ├── matching/
 │   │   └── matcher.py           # Cosseno vetorizado NumPy, cache LRU de decifragem, prototype/max/topk_mean, classify, consensus
 │   ├── storage/
-│   │   ├── database.py          # Engine SQLAlchemy + PRAGMA foreign_keys=ON (SQLite)
+│   │   ├── database.py          # Engine SQLAlchemy para PostgreSQL (psycopg) ou SQLite (fallback)
 │   │   ├── models.py            # Person, FaceTemplate, PendingFaceTemplate, Attendance, RecognitionEvent
-│   │   ├── migrations.py        # Migrações SQLite idempotentes (model_version VARCHAR(64) e colunas LGPD)
+│   │   ├── migrations.py        # Migrações idempotentes SQLite/PostgreSQL (multi-escola, model_version e LGPD)
 │   │   └── crypto.py            # Cifragem/decifragem Fernet de embeddings float32
 │   └── web/                     # Apenas interface de demonstração (não central na arquitetura)
 │       ├── index.html           # Demo de quiosque
@@ -94,14 +94,14 @@ system:
 │   ├── test_fasnet_parity.py    # Paridade numérica exata do MiniFASNet ONNX vs. referência
 │   ├── test_illumination.py     # Preservação de luz ideal e correção de escuro/estourado
 │   ├── test_matcher.py          # Cosseno, cache, agregações, margem, filtro por versão de engine
-│   └── test_migrations.py       # Migrações SQLite idempotentes preservando dados
+│   └── test_migrations.py       # Migrações idempotentes preservando dados
 ├── docs/                        # Documentação operacional, benchmark, licenças, LGPD e este relatório
 ├── .env.example                 # Contrato documentado das variáveis de ambiente
 ├── requirements.txt             # Dependências fixadas da aplicação
 └── requirements-eval.txt        # Dependências adicionais de avaliação local
 ```
 
-> **Diretórios ignorados pelo Git:** `data/` (banco SQLite `attendance.db`, pesos ONNX em `data/.deepface/weights/`, splits LFW e relatórios JSON), `.env` (segredos locais).
+> **Diretórios ignorados pelo Git:** `data/` (banco SQLite de fallback `attendance.db`, pesos ONNX em `data/.deepface/weights/`, splits LFW e relatórios JSON), `.env` (segredos locais).
 
 ---
 
@@ -117,14 +117,14 @@ flowchart LR
     Engine --> Models["Pesos Locais ONNX (data/.deepface/weights/)"]
     API --> Matcher["Matcher NumPy + Cache LRU (app/matching/matcher.py)"]
     Matcher --> Crypto["Fernet Crypto (app/storage/crypto.py)"]
-    API --> DB[("SQLite + SQLAlchemy (app/storage/models.py)")]
+    API --> DB[("PostgreSQL/SQLite + SQLAlchemy (app/storage/models.py)")]
     Matcher --> DB
 ```
 
 ### 3.2 Concorrência e segurança de estado
 - **Serialização de inferência:** `FaceEngine._model_lock` (`threading.Lock`) serializa o uso de `self._yunet` (pois `setInputSize` muta estado interno do detector) e das sessões ONNX compartilhadas, enquanto as rotas FastAPI delegam inferência pesada via `starlette.concurrency.run_in_threadpool` para não bloquear o *event loop* HTTP.
 - **Processamento estritamente em memória:** bytes recebidos via `UploadFile.read(max_image_bytes + 1)` são decodificados com `cv2.imdecode(np.frombuffer(...))`. Nenhuma chamada a `cv2.imwrite`, `open(..., "wb")` ou cache de imagem ocorre durante requisições.
-- **Cache em memória de vetores decifrados:** `app/matching/matcher.py` mantém `@lru_cache(maxsize=20000)` indexado por `(template_id, ciphertext)`. O cache é limpo (`invalidate_embedding_cache()`) em toda finalização de cadastro, revogação de consentimento ou exclusão de pessoa. Em repouso (SQLite), todos os vetores permanecem cifrados com Fernet.
+- **Cache em memória de vetores decifrados:** `app/matching/matcher.py` mantém `@lru_cache(maxsize=20000)` indexado por `(template_id, ciphertext)`. O cache é limpo (`invalidate_embedding_cache()`) em toda finalização de cadastro, revogação de consentimento ou exclusão de pessoa. Em repouso (PostgreSQL em nuvem ou SQLite local), todos os vetores permanecem cifrados com Fernet.
 
 ---
 
@@ -393,7 +393,7 @@ erDiagram
 ```
 
 - **Cifragem em repouso (`crypto.py`):** cada embedding é serializado como `np.asarray(vector, dtype=np.float32).tobytes()` (512 bytes para SFace 128-dim; 2048 bytes para AuraFace 512-dim) e cifrado com **Fernet** (AES-128-CBC + HMAC-SHA256 com timestamp). Perder `EMBEDDING_ENCRYPTION_KEY` torna todos os vetores irrecuperáveis.
-- **Integridade referencial:** `PRAGMA foreign_keys=ON` aplicado em toda conexão SQLite via listener de evento SQLAlchemy.
+- **Integridade referencial:** constraints/FKs nativas no PostgreSQL; no fallback SQLite, `PRAGMA foreign_keys=ON` aplicado em toda conexão via listener de evento SQLAlchemy.
 - **Migrações idempotentes (`migrations.py`):** executadas no `lifespan` do FastAPI — ampliam `face_templates.model_version` de `VARCHAR(32)` para `VARCHAR(64)` (recriação segura com cópia de dados) e adicionam as 8 colunas de metadados LGPD em `people` via `ALTER TABLE` caso ausentes.
 
 ---
@@ -517,7 +517,7 @@ erDiagram
 - `tests/test_matcher.py`: distância de cosseno, cache LRU, agregações (`max`, `prototype`, `topk_mean`), margem, filtro estrito por `engine`/`model_version`.
 - `tests/test_fasnet_parity.py`: paridade exata do MiniFASNet ONNX direto vs. implementação de referência.
 - `tests/test_illumination.py`: preservação de luz ideal (`raw`) e normalização de escuro/estourado.
-- `tests/test_migrations.py`: idempotência das migrações SQLite (`model_version` e colunas LGPD) preservando registros.
+- `tests/test_migrations.py`: idempotência das migrações SQLite/PostgreSQL (`model_version`, colunas LGPD e isolamento por escola) preservando registros.
 - `tests/test_api.py`: menores bloqueados, exigência de consentimento do responsável, rejeição de `titular_adulto` para menores, revogação com limpeza biométrica, troca atômica de 5 fotos, inconsistência intra-identidade, fusão `hybrid` contra rajada mista, anti-spoof *fail-closed*, presença única/dia, CSV escapado contra *formula injection* e exclusão em cascata.
 
 ### 12.2 Pendências obrigatórias antes de uso escolar real

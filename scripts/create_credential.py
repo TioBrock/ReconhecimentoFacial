@@ -6,7 +6,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.api.auth import hash_api_key, parse_scopes
-from app.storage.database import Base, SessionLocal, engine
+from app.storage.database import SessionLocal, engine
+from app.storage.migrations import initialize_database
 from app.storage.models import ApiCredential
 
 
@@ -30,7 +31,7 @@ def main() -> None:
     if not school_id or len(school_id) > 64:
         raise SystemExit("school-id inválido")
 
-    Base.metadata.create_all(bind=engine)
+    initialize_database(engine)
     raw_key = "fr_" + secrets.token_urlsafe(32)
     with SessionLocal() as db:
         credential = ApiCredential(

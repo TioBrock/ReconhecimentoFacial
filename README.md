@@ -1,9 +1,12 @@
 # Presença por Reconhecimento Facial (Local / ONNX)
 
-API local em **FastAPI + SQLite + ONNX Runtime** para cadastro biométrico facial,
+API em **FastAPI + PostgreSQL + ONNX Runtime** para cadastro biométrico facial,
 reconhecimento automático *open-set* (1:N) em rajada de quadros e registro diário
-de presença. **100% local em CPU**, sem envio de imagens para nuvem e com stack
-de licenças open source permissivas (`MIT` / `Apache-2.0` / `BSD`).
+de presença. O suporte a PostgreSQL (driver `psycopg` 3) é usado em nuvem; SQLite
+continua disponível como fallback local e nos testes. A inferência roda em CPU,
+as imagens nunca são enviadas para a nuvem (apenas embeddings cifrados são
+persistidos no banco configurado) e a stack usa licenças open source permissivas
+(`MIT` / `Apache-2.0` / `BSD`).
 
 > [!IMPORTANT]
 > **Status atual:** protótipo técnico funcional em ambiente local. **Não está
@@ -34,7 +37,7 @@ de licenças open source permissivas (`MIT` / `Apache-2.0` / `BSD`).
 - **Matching *open-set* vetorizado:** distância de cosseno em NumPy, cache LRU em memória (invalidado a cada alteração), agregação `prototype` por padrão, limiar e margem mínima (`unknown` não grava presença; não existe confirmação manual de operador).
 - **Privacidade e conformidade LGPD/ECA:**
   - Imagens processadas **apenas em memória** e descartadas após a leitura.
-  - Vetores (*embeddings*) cifrados com **Fernet** no SQLite (`PRAGMA foreign_keys=ON`).
+  - Vetores (*embeddings*) cifrados com **Fernet** no banco (PostgreSQL em produção ou SQLite local).
   - Cadastro biométrico de menores **bloqueado por padrão** (`ALLOW_NON_ADULT_BIOMETRICS=false`); quando habilitado, exige consentimento específico e válido do responsável legal (`POST /people/{id}/consent`).
   - Revogação imediata (`POST /people/{id}/consent/revoke`) que apaga os vetores biométricos mantendo o cadastro para alternativa sem biometria.
 
@@ -58,15 +61,34 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
-### 3. Gerar segredos locais (`.env`)
+### 3. Configurar segredos e banco (`.env`)
+
+Para PostgreSQL em nuvem (recomendado em produção), informe a `DATABASE_URL`
+do provedor com TLS:
 
 ```bash
-.venv/bin/python scripts/init_secret.py
+.venv/bin/python scripts/init_secret.py \
+  --database-url 'postgresql+psycopg://usuario:senha@host:5432/banco?sslmode=require'
 ```
 
-O script cria o `.env` local (ignorado pelo Git) com `API_KEY` e
-`EMBEDDING_ENCRYPTION_KEY` (chave Fernet). **Faça backup protegido da chave
-Fernet**: perdê-la torna os embeddings cifrados ilegíveis.
+Sem `--database-url`, o script cria `.env` com SQLite local em
+`data/attendance.db` (útil para desenvolvimento e testes). O script gera
+`API_KEY` e `EMBEDDING_ENCRYPTION_KEY` (chave Fernet). **Faça backup protegido
+da chave Fernet**: perdê-la torna os embeddings cifrados ilegíveis, inclusive
+após migrar para a nuvem.
+
+Para migrar os dados já existentes no SQLite local para o PostgreSQL:
+
+```bash
+.venv/bin/python scripts/migrate_sqlite_to_postgres.py \
+  --sqlite-path data/attendance.db \
+  --database-url 'postgresql+psycopg://usuario:senha@host:5432/banco?sslmode=require'
+```
+
+O script cria/migra o schema no destino, preserva IDs, presenças, credenciais e
+embeddings cifrados, e ajusta as sequences do PostgreSQL. Use `--replace`
+somente quando quiser limpar as tabelas do destino antes de copiar. O serviço
+que usar o PostgreSQL deve ter exatamente a mesma `EMBEDDING_ENCRYPTION_KEY`.
 
 ### 4. Baixar e verificar os pesos dos modelos (SHA-256)
 
@@ -140,6 +162,10 @@ Para operação atrás do Íris, defina `ENABLE_ADMIN_UI=false` e, se desejado,
 
 | Variável | Padrão | Descrição |
 | --- | --- | --- |
+| `DATABASE_URL` | `sqlite:///./data/attendance.db` no fallback | URL do banco; em nuvem use `postgresql+psycopg://...?...sslmode=require` (aceita `postgres://` e `postgresql://`) |
+| `DATABASE_POOL_PRE_PING` | `true` | Valida conexões ociosas antes do uso no PostgreSQL |
+| `DATABASE_POOL_RECYCLE_SECONDS` | `1800` | Recicla conexões antigas do pool |
+| `DATABASE_CONNECT_TIMEOUT_SECONDS` | `10` | Timeout de conexão ao PostgreSQL (segundos) |
 | `API_KEY` | gerado por `scripts/init_secret.py` | Chave mestra administrativa (roteamento opcional por `X-School-Id`) |
 | `DEFAULT_SCHOOL_ID` | `default` | Escola usada pela chave mestra quando `X-School-Id` não é enviado |
 | `ENABLE_ADMIN_UI` | `true` | Serve `/` e `/admin`; definir `false` na nuvem |
@@ -169,9 +195,12 @@ Para operação atrás do Íris, defina `ENABLE_ADMIN_UI=false` e, se desejado,
 ```
 
 Cobre cifragem Fernet, matching vetorizado/cache, paridade numérica do
-MiniFASNet ONNX, iluminação adaptativa, migrações SQLite idempotentes e fluxo
+MiniFASNet ONNX, iluminação adaptativa, migrações idempotentes (SQLite e
+PostgreSQL), normalização de `DATABASE_URL`, cópia SQLite → PostgreSQL e fluxo
 completo da API (menores/consentimento, revogação, troca atômica de 5 fotos,
 fusão híbrida, anti-spoof *fail-closed*, CSV escapado e exclusão em cascata).
+Testes de integração PostgreSQL são executados quando `TEST_POSTGRES_URL` aponta
+para um banco descartável (veja [docs/operacao.md](docs/operacao.md)).
 
 ### Benchmark público LFW (somente comparação de modelos)
 

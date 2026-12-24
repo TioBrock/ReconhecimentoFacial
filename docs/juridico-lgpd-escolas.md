@@ -88,7 +88,7 @@
 
 ### F. O que **não** precisa armazenar no software
 - Fotos originais ou recortes dos rostos dos estudantes (o sistema já processa apenas em memória).
-- Cópias de RG/CPF/certidão dentro do banco SQLite (mantenha o documento assinado no arquivo físico/GED seguro da secretaria e grave no software **apenas o número de protocolo/referência**).
+- Cópias de RG/CPF/certidão dentro do banco de dados (mantenha o documento assinado no arquivo físico/GED seguro da secretaria e grave no software **apenas o número de protocolo/referência**).
 
 ---
 
@@ -221,7 +221,7 @@ Controlador: [ESCOLA] | DPO/Contato: [E-MAIL / TELEFONE]
 | Requisito | Status técnico no sistema | Ação restante (escola / jurídico) |
 | --- | --- | --- |
 | Não salvar fotos/vídeos | **Implementado** (imagens apenas em memória) | Garantir que não haja gravação paralela de DVR/captura de tela |
-| Cifragem de embeddings | **Implementado** (Fernet no SQLite) | Backup cifrado seguro e rotação da chave |
+| Cifragem de embeddings | **Implementado** (Fernet no PostgreSQL/SQLite) | Backup cifrado seguro e rotação da chave |
 | Bloqueio de menores por padrão | **Implementado** (`ALLOW_NON_ADULT_BIOMETRICS=false`) | Só alterar para `true` após parecer jurídico, RIPD e termos assinados |
 | Trava de consentimento registrado | **Implementado** (menores exigem consentimento válido registrado antes das 5 fotos) | Arquivar o documento assinado na secretaria e informar protocolo no `/admin` |
 | Revogação com exclusão biométrica | **Implementado** (`POST /people/{id}/consent/revoke` e botão em `/admin`) | Garantir SLA de atendimento na secretaria/DPO |

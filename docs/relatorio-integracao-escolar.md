@@ -41,7 +41,7 @@ vivacidade, câmera final nem população real.
      executada antes do MiniFASNet/embedding para economizar CPU.
 2. **Matching e API (`app/matching/matcher.py`, `app/api/`, `app/storage/`):**
    - Distância de cosseno vetorizada em NumPy, cache LRU em memória invalidado
-     a cada alteração e SQLite mantido cifrado com Fernet e `PRAGMA foreign_keys=ON`.
+     a cada alteração e persistência cifrada com Fernet no banco configurado (PostgreSQL em nuvem ou SQLite local com `PRAGMA foreign_keys=ON`).
    - `MATCH_AGGREGATION=prototype` adotado como padrão (reduziu `EER` de `0,30%`
      para `0,17%` e erros de nome errado pela metade no LFW de 336 identidades).
    - Cadastro/recaptura atômico via `pending_face_templates`, consistência
@@ -50,8 +50,8 @@ vivacidade, câmera final nem população real.
      formula injection).
    - `/recognize` tolera quadros individuais ruins abaixo de `MIN_VALID_FRAMES`,
      mas falha imediatamente se anti-spoof reprovar qualquer quadro com rosto.
-   - Migração SQLite idempotente amplia `face_templates.model_version` para
-     `VARCHAR(64)`.
+   - Migrações idempotentes (SQLite e PostgreSQL) ampliam `face_templates.model_version` para
+     `VARCHAR(64)` e aplicam o isolamento multi-escola.
 3. **UI e UX (`app/web/index.html`, `app/web/admin.html`):**
    - `/` virou quiosque dedicado de alto contraste (HD `1280×720`, pré-checagem
      local contra spam, cooldown de 8 s, recuperação automática de HTTP `409`,
@@ -67,7 +67,7 @@ vivacidade, câmera final nem população real.
      permissivas (`MIT`, `BSD-3-Clause`, `Apache-2.0`, `Boost`). Nenhum peso
      `InsightFace`, `AdaFace`, `EdgeFace`, `FaceNet512` ou `InspireFace` é
      usado. Veja [modelos.md](modelos.md).
-   - Suite `pytest` cobre matching, cosseno, migração SQLite, paridade
+   - Suite `pytest` cobre matching, cosseno, migrações SQLite/PostgreSQL, cópia SQLite→PostgreSQL, paridade
      MiniFASNet e fluxo de API (menores bloqueados, troca atômica, falha
      intra-identidade, anti-spoof fail-closed, CSV escapado e exclusão em
      cascata).

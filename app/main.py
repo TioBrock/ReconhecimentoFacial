@@ -10,21 +10,14 @@ from app.api.people import router as people_router
 from app.api.recognition import router as recognition_router
 from app.config import settings
 from app.engine.deepface_engine import face_engine
-from app.storage.database import Base, engine
-from app.storage.migrations import (
-    migrate_sqlite_consent_columns,
-    migrate_sqlite_model_version,
-    migrate_sqlite_multitenant,
-)
+from app.storage.database import engine
+from app.storage.migrations import initialize_database
 from app.storage import models  # noqa: F401 - registers SQLAlchemy models
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    Base.metadata.create_all(bind=engine)
-    migrate_sqlite_model_version(engine)
-    migrate_sqlite_consent_columns(engine)
-    migrate_sqlite_multitenant(engine)
+    initialize_database(engine)
     face_engine.warmup()
     yield
 

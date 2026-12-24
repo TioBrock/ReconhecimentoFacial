@@ -1,5 +1,9 @@
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from sqlalchemy.engine import Engine
+
+
+def _quote(engine: Engine, identifier: str) -> str:
+    return engine.dialect.identifier_preparer.quote(identifier)
 
 
 def migrate_sqlite_model_version(engine: Engine) -> None:
@@ -210,3 +214,208 @@ def migrate_sqlite_multitenant(engine: Engine) -> None:
         finally:
             cursor.close()
             raw.close()
+
+
+_POSTGRES_PEOPLE_COLUMNS = (
+    ("school_id", "VARCHAR(64) NOT NULL DEFAULT 'default'"),
+    ("external_id", "VARCHAR(128)"),
+    ("consent_granted_at", "TIMESTAMP WITH TIME ZONE"),
+    ("consent_revoked_at", "TIMESTAMP WITH TIME ZONE"),
+    ("consent_version", "VARCHAR(32)"),
+    ("consent_document_ref", "VARCHAR(128)"),
+    ("guardian_name", "VARCHAR(200)"),
+    ("guardian_relation", "VARCHAR(64)"),
+    ("guardian_verification_method", "VARCHAR(128)"),
+    ("non_biometric_fallback", "BOOLEAN NOT NULL DEFAULT TRUE"),
+)
+
+
+def _postgres_add_column(
+    connection,
+    engine: Engine,
+    table: str,
+    column: str,
+    definition: str,
+) -> None:
+    connection.execute(
+        text(
+            f"ALTER TABLE {_quote(engine, table)} "
+            f"ADD COLUMN IF NOT EXISTS {_quote(engine, column)} {definition}"
+        )
+    )
+
+
+def _postgres_drop_legacy_unique_constraints(
+    connection,
+    engine: Engine,
+    table: str,
+    legacy_column_sets: set[tuple[str, ...]],
+) -> None:
+    inspector = inspect(connection)
+    quoted_table = _quote(engine, table)
+    for constraint in inspector.get_unique_constraints(table):
+        columns = tuple(constraint.get("column_names") or ())
+        name = constraint.get("name")
+        if name and columns in legacy_column_sets:
+            connection.execute(
+                text(
+                    f"ALTER TABLE {quoted_table} "
+                    f"DROP CONSTRAINT IF EXISTS {_quote(engine, name)}"
+                )
+            )
+
+    inspector = inspect(connection)
+    for index in inspector.get_indexes(table):
+        name = index.get("name")
+        columns = tuple(index.get("column_names") or ())
+        if name and index.get("unique") and columns in legacy_column_sets:
+            connection.execute(text(f"DROP INDEX IF EXISTS {_quote(engine, name)}"))
+
+
+def _postgres_ensure_unique_constraint(
+    connection,
+    engine: Engine,
+    table: str,
+    constraint_name: str,
+    columns: tuple[str, ...],
+) -> None:
+    inspector = inspect(connection)
+    existing_constraints = {
+        tuple(constraint.get("column_names") or ())
+        for constraint in inspector.get_unique_constraints(table)
+    }
+    if columns in existing_constraints:
+        return
+    existing_unique_indexes = {
+        tuple(index.get("column_names") or ())
+        for index in inspector.get_indexes(table)
+        if index.get("unique")
+    }
+    if columns in existing_unique_indexes:
+        return
+    quoted_columns = ", ".join(_quote(engine, column) for column in columns)
+    connection.execute(
+        text(
+            f"ALTER TABLE {_quote(engine, table)} "
+            f"ADD CONSTRAINT {_quote(engine, constraint_name)} UNIQUE ({quoted_columns})"
+        )
+    )
+
+
+def migrate_postgres_multitenant(engine: Engine) -> None:
+    """Idempotently upgrades PostgreSQL schemas to multi-tenant isolation."""
+    if engine.dialect.name != "postgresql":
+        return
+    with engine.begin() as connection:
+        tables = set(inspect(connection).get_table_names())
+
+        if "people" in tables:
+            for column, definition in _POSTGRES_PEOPLE_COLUMNS:
+                _postgres_add_column(connection, engine, "people", column, definition)
+            connection.execute(
+                text(
+                    "UPDATE people SET school_id = 'default' "
+                    "WHERE school_id IS NULL OR school_id = ''"
+                )
+            )
+            _postgres_drop_legacy_unique_constraints(
+                connection,
+                engine,
+                "people",
+                {("external_id",)},
+            )
+            _postgres_ensure_unique_constraint(
+                connection,
+                engine,
+                "people",
+                "uq_people_school_external_id",
+                ("school_id", "external_id"),
+            )
+
+        if "face_templates" in tables:
+            columns = {
+                column["name"]: column
+                for column in inspect(connection).get_columns("face_templates")
+            }
+            model_version = columns.get("model_version")
+            if model_version is not None:
+                length = getattr(model_version["type"], "length", None)
+                if length is not None and length < 64:
+                    connection.execute(
+                        text(
+                            "ALTER TABLE face_templates "
+                            "ALTER COLUMN model_version TYPE VARCHAR(64)"
+                        )
+                    )
+
+        if "attendance" in tables:
+            _postgres_add_column(
+                connection,
+                engine,
+                "attendance",
+                "school_id",
+                "VARCHAR(64) NOT NULL DEFAULT 'default'",
+            )
+            connection.execute(
+                text(
+                    "UPDATE attendance SET school_id = 'default' "
+                    "WHERE school_id IS NULL OR school_id = ''"
+                )
+            )
+            _postgres_drop_legacy_unique_constraints(
+                connection,
+                engine,
+                "attendance",
+                {("person_id", "date")},
+            )
+            _postgres_ensure_unique_constraint(
+                connection,
+                engine,
+                "attendance",
+                "uq_attendance_school_person_date",
+                ("school_id", "person_id", "date"),
+            )
+
+        if "events" in tables:
+            _postgres_add_column(
+                connection,
+                engine,
+                "events",
+                "school_id",
+                "VARCHAR(64) NOT NULL DEFAULT 'default'",
+            )
+            connection.execute(
+                text(
+                    "UPDATE events SET school_id = 'default' "
+                    "WHERE school_id IS NULL OR school_id = ''"
+                )
+            )
+
+        tables = set(inspect(connection).get_table_names())
+        for table, index_name in (
+            ("people", "ix_people_school_id"),
+            ("attendance", "ix_attendance_school_id"),
+            ("events", "ix_events_school_id"),
+            ("api_credentials", "ix_api_credentials_school_id"),
+        ):
+            if table in tables:
+                connection.execute(
+                    text(
+                        f"CREATE INDEX IF NOT EXISTS {_quote(engine, index_name)} "
+                        f"ON {_quote(engine, table)} ({_quote(engine, 'school_id')})"
+                    )
+                )
+
+
+def initialize_database(engine: Engine) -> None:
+    """Creates missing tables and runs idempotent migrations for the active dialect."""
+    from app.storage import models  # noqa: F401 - registers SQLAlchemy models
+    from app.storage.database import Base
+
+    Base.metadata.create_all(bind=engine)
+    if engine.dialect.name == "sqlite":
+        migrate_sqlite_model_version(engine)
+        migrate_sqlite_consent_columns(engine)
+        migrate_sqlite_multitenant(engine)
+    elif engine.dialect.name == "postgresql":
+        migrate_postgres_multitenant(engine)

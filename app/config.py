@@ -9,6 +9,9 @@ ROOT = Path(__file__).resolve().parent.parent
 class Settings(BaseSettings):
     app_env: str = "development"
     database_url: str = f"sqlite:///{ROOT / 'data' / 'attendance.db'}"
+    database_pool_pre_ping: bool = True
+    database_pool_recycle_seconds: int = 1800
+    database_connect_timeout_seconds: int = 10
     api_key: str = "change-me"
     default_school_id: str = "default"
     enable_admin_ui: bool = True

@@ -2,6 +2,7 @@
 fastapi==0.135.1
 uvicorn[standard]==0.41.0
 SQLAlchemy==2.0.48
+psycopg[binary]==3.3.11
 pydantic-settings==2.13.1
 cryptography==46.0.5
 python-multipart==0.0.22

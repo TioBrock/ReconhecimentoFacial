@@ -1,10 +1,13 @@
-# Operação local
+# Operação local e em nuvem
 
 ## Preparar e iniciar
 
 ```bash
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python scripts/init_secret.py
+# Em produção/nuvem, informe o PostgreSQL:
+# .venv/bin/python scripts/init_secret.py \
+#   --database-url 'postgresql+psycopg://usuario:senha@host:5432/banco?sslmode=require'
 .venv/bin/python scripts/download_models.py
 .venv/bin/uvicorn app.main:app --reload
 ```
@@ -23,6 +26,57 @@ para comparação local:
 
 A câmera requer `localhost` ou `HTTPS`. Nunca compartilhe a `API_KEY` nem a
 chave Fernet; embeddings cifrados dependem da chave Fernet para serem lidos.
+
+## Banco de dados PostgreSQL em nuvem
+
+O banco é selecionado pela variável `DATABASE_URL`. Formatos aceitos:
+
+```bash
+# PostgreSQL gerenciado (recomendado em produção/nuvem; use TLS)
+DATABASE_URL=postgresql+psycopg://usuario:senha@host:5432/banco?sslmode=require
+# Fallback local para desenvolvimento/testes:
+DATABASE_URL=sqlite:///./data/attendance.db
+```
+
+- `postgres://` e `postgresql://` são normalizados automaticamente para o
+  driver `psycopg` 3 (`postgresql+psycopg://`).
+- O schema é criado/migrado de forma idempotente no startup da API, incluindo
+  as tabelas de multi-escola, consentimento, credenciais e presenças.
+- O engine usa `pool_pre_ping`, reciclagem de conexões e timeout de conexão
+  configuráveis (`DATABASE_POOL_PRE_PING`, `DATABASE_POOL_RECYCLE_SECONDS`,
+  `DATABASE_CONNECT_TIMEOUT_SECONDS`).
+- Em PostgreSQL, a integridade referencial é garantida pelas constraints/FKs
+  do próprio banco; em SQLite local o listener aplica `PRAGMA foreign_keys=ON`.
+
+### Migrar o SQLite local para PostgreSQL
+
+Com o banco PostgreSQL criado e acessível, rode o script de cópia (ele não
+remove nem altera o arquivo SQLite de origem):
+
+```bash
+.venv/bin/python scripts/migrate_sqlite_to_postgres.py \
+  --sqlite-path data/attendance.db \
+  --database-url 'postgresql+psycopg://usuario:senha@host:5432/banco?sslmode=require'
+```
+
+- O script cria/migra o schema no destino, copia os registros preservando IDs,
+  credenciais (somente hashes), presenças, eventos e embeddings cifrados e
+  redefine as sequences do PostgreSQL.
+- Se o destino já tiver dados, a migração recusa por segurança; use
+  `--replace` apenas de forma consciente para limpar as tabelas antes de copiar.
+- **Mantenha a mesma `EMBEDDING_ENCRYPTION_KEY`** no serviço que usará o
+  PostgreSQL. A chave Fernet não é copiada para o banco e deve ficar em cofre
+  de segredos/variável de ambiente.
+- Faça backup protegido do banco e da chave antes da troca; valide `/health` e
+  uma consulta autenticada após apontar o serviço para o novo `DATABASE_URL`.
+
+Testes unitários usam SQLite em memória e não leem o `DATABASE_URL` do `.env`.
+Para validar migrações e cópia contra um PostgreSQL descartável:
+
+```bash
+TEST_POSTGRES_URL='postgresql+psycopg://usuario:senha@localhost:5432/banco_teste' \
+  .venv/bin/python -m pytest tests/test_postgres_integration.py -q
+```
 
 ## Cadastro e recaptura de teste (somente adultos voluntários)
 
@@ -68,6 +122,10 @@ ativos. Em caso de cancelamento ou falha, nenhum cadastro válido é perdido.
 
 | Variável | Uso | Valor padrão |
 | --- | --- | --- |
+| `DATABASE_URL` | URL do banco (`postgresql+psycopg://...?...sslmode=require` em nuvem; SQLite no fallback local) | `sqlite:///./data/attendance.db` |
+| `DATABASE_POOL_PRE_PING` | Valida conexões ociosas antes do uso no PostgreSQL | `true` |
+| `DATABASE_POOL_RECYCLE_SECONDS` | Tempo máximo de vida de conexões no pool | `1800` |
+| `DATABASE_CONNECT_TIMEOUT_SECONDS` | Timeout de conexão ao PostgreSQL (segundos) | `10` |
 | `FACE_MODEL` | Embedding (`SFace` ou `AuraFace`) | `SFace` |
 | `REQUIRE_ANTI_SPOOFING` | Exige MiniFASNet ONNX na bbox do YuNet | `true` |
 | `ANTI_SPOOF_MIN_SCORE` | Score mínimo real do MiniFASNet | `0.50` provisório |
@@ -118,7 +176,8 @@ ajustes físicos de luz/distância/blur. Veja os números medidos e limites em
 ## Proteção de dados e uso escolar
 
 - Imagens de entrada existem apenas em memória; embeddings são cifrados com
-  Fernet no SQLite com `PRAGMA foreign_keys=ON`.
+  Fernet no banco configurado (PostgreSQL em nuvem com TLS ou SQLite local com
+  `PRAGMA foreign_keys=ON`).
 - A LGPD (art. 14) exige observar o melhor interesse de crianças e
   adolescentes; a ANPD já apontou tratamento excessivo em frequência escolar
   biométrica sem necessidade comprovada e alternativa menos invasiva. Consulte
