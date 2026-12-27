@@ -22,7 +22,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.config import settings
-from app.engine.deepface_engine import FaceEngine
+from app.engine.face_engine import FaceEngine
 
 
 def degrade_image(image: np.ndarray, condition: str, rng: np.random.Generator) -> np.ndarray:
@@ -325,7 +325,7 @@ def main() -> None:
     settings.require_anti_spoofing = False
     engine = FaceEngine()
     engine.warmup()
-    thr = settings.threshold_sface_adult if args.model == "SFace" else settings.threshold_auraface_adult
+    thr = settings.threshold_sface_adult if settings.face_model_key == "sface" else settings.threshold_auraface_adult
     conditions = ["clean", "low_light", "very_low_light", "overexposed", "backlit", "side_shadow", "blur_cheap_cam"]
     variants = [
         ("baseline", False),

@@ -9,7 +9,7 @@ from app.api.credentials import router as credentials_router
 from app.api.people import router as people_router
 from app.api.recognition import router as recognition_router
 from app.config import settings
-from app.engine.deepface_engine import face_engine
+from app.engine.face_engine import face_engine
 from app.storage.database import engine
 from app.storage.migrations import initialize_database
 from app.storage import models  # noqa: F401 - registers SQLAlchemy models
@@ -61,6 +61,9 @@ def admin() -> FileResponse:
 
 @app.get("/health")
 def health() -> dict:
+    model_key = settings.face_model_key
+    threshold_adult = settings.threshold_sface_adult if model_key == "sface" else settings.threshold_auraface_adult
+    match_margin = settings.match_margin_sface if model_key == "sface" else settings.match_margin_auraface
     return {
         "status": "ok",
         "database_ready": engine is not None,
@@ -69,8 +72,8 @@ def health() -> dict:
         "engine": face_engine.name,
         "model_version": face_engine.model_version,
         "matching_aggregation": settings.match_aggregation,
-        "threshold_adult": (settings.threshold_sface_adult if settings.face_model.lower() == "sface" else settings.threshold_auraface_adult if settings.face_model.lower() == "auraface" else settings.threshold_adult),
-        "match_margin": (settings.match_margin_sface if settings.face_model.lower() == "sface" else settings.match_margin_auraface if settings.face_model.lower() == "auraface" else settings.match_margin),
+        "threshold_adult": threshold_adult,
+        "match_margin": match_margin,
         "min_valid_frames": settings.min_valid_frames,
         "enrollment_min_templates": settings.enrollment_min_templates,
         "anti_spoof_min_score": settings.anti_spoof_min_score if settings.require_anti_spoofing else None,

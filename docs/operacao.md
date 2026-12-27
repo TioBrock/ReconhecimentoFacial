@@ -4,6 +4,7 @@
 
 ```bash
 .venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install -r requirements-dev.txt
 .venv/bin/python scripts/init_secret.py
 # Em produção/nuvem, informe o PostgreSQL:
 # .venv/bin/python scripts/init_secret.py \
@@ -126,6 +127,7 @@ ativos. Em caso de cancelamento ou falha, nenhum cadastro válido é perdido.
 | `DATABASE_POOL_PRE_PING` | Valida conexões ociosas antes do uso no PostgreSQL | `true` |
 | `DATABASE_POOL_RECYCLE_SECONDS` | Tempo máximo de vida de conexões no pool | `1800` |
 | `DATABASE_CONNECT_TIMEOUT_SECONDS` | Timeout de conexão ao PostgreSQL (segundos) | `10` |
+| `WEIGHTS_DIR` | Diretório dos pesos ONNX (YuNet, SFace/AuraFace e MiniFASNet) | `./data/weights` |
 | `FACE_MODEL` | Embedding (`SFace` ou `AuraFace`) | `SFace` |
 | `REQUIRE_ANTI_SPOOFING` | Exige MiniFASNet ONNX na bbox do YuNet | `true` |
 | `ANTI_SPOOF_MIN_SCORE` | Score mínimo real do MiniFASNet | `0.50` provisório |
@@ -147,7 +149,12 @@ ativos. Em caso de cancelamento ou falha, nenhum cadastro válido é perdido.
 | `ALLOW_NON_ADULT_BIOMETRICS` | Cadastro biométrico de menores | `false` |
 
 > Se já existir um `.env` local criado antes desta atualização, revise
-> especialmente `MATCH_AGGREGATION=prototype` e `ORT_INTRA_OP_THREADS=4`.
+> especialmente `MATCH_AGGREGATION=prototype`, `ORT_INTRA_OP_THREADS=4` e
+> `WEIGHTS_DIR=./data/weights`. As variáveis legadas `DEEPFACE_HOME`,
+> `DETECTOR_BACKEND`, `THRESHOLD_ADULT/TEEN/CHILD` e `MATCH_MARGIN` foram
+> removidas; os pesos devem estar em `WEIGHTS_DIR` (ou execute
+> `scripts/download_models.py` novamente). Em deploy na nuvem, provisione os
+> pesos no build/start ou em disco persistente antes de iniciar a API.
 
 ## Avaliação do motor
 

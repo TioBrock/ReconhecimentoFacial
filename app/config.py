@@ -4,6 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 ROOT = Path(__file__).resolve().parent.parent
+SUPPORTED_FACE_MODELS = ("sface", "auraface")
 
 
 class Settings(BaseSettings):
@@ -17,14 +18,9 @@ class Settings(BaseSettings):
     enable_admin_ui: bool = True
     enable_docs: bool = True
     embedding_encryption_key: str = ""
-    deepface_home: str = str(ROOT / "data")
+    weights_dir: str = str(ROOT / "data" / "weights")
     face_model: str = "SFace"
-    detector_backend: str = "dlib"
     allow_non_adult_biometrics: bool = False
-    threshold_adult: float = 1.00
-    threshold_teen: float = 0.90
-    threshold_child: float = 0.80
-    match_margin: float = 0.05
     threshold_sface_adult: float = 0.50
     threshold_sface_teen: float = 0.48
     threshold_sface_child: float = 0.45
@@ -52,8 +48,20 @@ class Settings(BaseSettings):
     max_image_bytes: int = 8 * 1024 * 1024
     max_images: int = 5
 
-    model_config = SettingsConfigDict(env_file=ROOT / ".env", env_file_encoding="utf-8")
+    model_config = SettingsConfigDict(env_file=ROOT / ".env", env_file_encoding="utf-8", extra="ignore")
+
+    @property
+    def face_model_key(self) -> str:
+        key = self.face_model.strip().lower()
+        if key not in SUPPORTED_FACE_MODELS:
+            supported = ", ".join(SUPPORTED_FACE_MODELS)
+            raise ValueError(f"FACE_MODEL deve ser um de [{supported}]; recebido: {self.face_model!r}")
+        return key
+
+    @property
+    def weights_path(self) -> Path:
+        path = Path(self.weights_dir).expanduser()
+        return path if path.is_absolute() else ROOT / path
 
 
 settings = Settings()
-

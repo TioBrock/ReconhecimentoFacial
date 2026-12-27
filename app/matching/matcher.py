@@ -3,7 +3,7 @@ from functools import lru_cache
 import numpy as np
 
 from app.config import settings
-from app.engine.deepface_engine import face_engine
+from app.engine.face_engine import face_engine
 from app.storage.crypto import decrypt_embedding
 from app.storage.models import Person
 
@@ -31,7 +31,7 @@ def enrollment_max_intra_distance_for() -> float:
         return settings.enrollment_max_intra_distance_sface
     if face_engine.name == "onnx-auraface-v1-yunet":
         return settings.enrollment_max_intra_distance_auraface
-    return settings.enrollment_max_intra_distance
+    raise ValueError(f"Engine facial não suportado: {face_engine.name}")
 
 
 @lru_cache(maxsize=20000)
@@ -49,7 +49,7 @@ def threshold_for(person: Person) -> float:
         return {"adult": settings.threshold_sface_adult, "teen": settings.threshold_sface_teen, "child": settings.threshold_sface_child}[age]
     if face_engine.name == "onnx-auraface-v1-yunet":
         return {"adult": settings.threshold_auraface_adult, "teen": settings.threshold_auraface_teen, "child": settings.threshold_auraface_child}[age]
-    return {"adult": settings.threshold_adult, "teen": settings.threshold_teen, "child": settings.threshold_child}[age]
+    raise ValueError(f"Engine facial não suportado: {face_engine.name}")
 
 
 def margin_for() -> float:
@@ -57,7 +57,7 @@ def margin_for() -> float:
         return settings.match_margin_sface
     if face_engine.name == "onnx-auraface-v1-yunet":
         return settings.match_margin_auraface
-    return settings.match_margin
+    raise ValueError(f"Engine facial não suportado: {face_engine.name}")
 
 
 def rank_people(query: list[float], people: list[Person]) -> list[tuple[Person, float]]:

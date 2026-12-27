@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.config import settings
-from app.engine.deepface_engine import face_engine
+from app.engine.face_engine import face_engine
 from app.matching.matcher import classify, rank_people
 from app.storage.crypto import encrypt_embedding
 
@@ -102,12 +102,14 @@ def main() -> None:
     unknown = [r for r in rows if r["truth"] == "_unknown"]
     genuine = [r["true_distance"] for r in known if r["true_distance"] is not None]
     impostor = [r["distance"] for r in unknown if r["distance"] is not None]
-    default_threshold = (settings.threshold_sface_adult if settings.face_model.lower() == "sface" else
-                         settings.threshold_auraface_adult if settings.face_model.lower() == "auraface" else settings.threshold_adult)
+    model_key = settings.face_model_key
+    default_threshold = settings.threshold_sface_adult if model_key == "sface" else settings.threshold_auraface_adult
+    margin = settings.match_margin_sface if model_key == "sface" else settings.match_margin_auraface
     thresholds = ([float(v) for v in args.thresholds.split(",")] if args.thresholds else
-                  ([0.25, 0.35, 0.45, 0.50, 0.55, 0.65] if settings.face_model.lower() == "sface" else [0.25, 0.30, 0.35, 0.40, 0.45, 0.50]))
+                  ([0.25, 0.35, 0.45, 0.50, 0.55, 0.65] if model_key == "sface" else [0.25, 0.30, 0.35, 0.40, 0.45, 0.50]))
+
     def accepted(row, threshold):
-        return row["distance"] is not None and row["distance"] <= threshold and (row["margin"] is None or row["margin"] >= (settings.match_margin_sface if settings.face_model.lower()=="sface" else settings.match_margin_auraface))
+        return row["distance"] is not None and row["distance"] <= threshold and (row["margin"] is None or row["margin"] >= margin)
     known_correct = [r for r in known if r["recognized"] and r["accepted_identity"] == r["truth"]]
     unknown_accepts = [r for r in unknown if r["recognized"]]
     known_wrong = [r for r in known if r["recognized"] and r["accepted_identity"] != r["truth"]]
@@ -172,7 +174,7 @@ def main() -> None:
             rejection_reasons[row["reject_reason"]] = rejection_reasons.get(row["reject_reason"], 0) + 1
     report = {"engine": face_engine.name, "model_version": face_engine.model_version,
         "anti_spoofing_required": settings.require_anti_spoofing, "allow_background_faces": args.allow_background_faces,
-        "aggregation": settings.match_aggregation, "threshold": default_threshold, "margin": settings.match_margin_sface if settings.face_model.lower()=="sface" else settings.match_margin_auraface,
+        "aggregation": settings.match_aggregation, "threshold": default_threshold, "margin": margin,
         "known_queries": len(known), "known_valid_queries": len(genuine),
         "unknown_queries": len(unknown), "unknown_valid_queries": len(impostor),
         "known_identities": len(gallery), "unknown_unique_identities": len(unknown_ids),

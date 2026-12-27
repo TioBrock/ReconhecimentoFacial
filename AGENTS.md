@@ -10,12 +10,13 @@ mede a câmera final e não inclui um conjunto autorizado da população real.
 - FastAPI, SQLAlchemy e PostgreSQL (nuvem/produção) com SQLite como fallback local/testes.
 - Driver PostgreSQL `psycopg` 3 (`psycopg[binary]`).
 - OpenCV SFace + YuNet para embedding, detecção e alinhamento facial.
-- DeepFace 0.0.106 e Dlib 20.0.1 para o passo FasNet anti-spoof.
+- MiniFASNetV2/V1SE via ONNX Runtime para anti-spoof (sem DeepFace/Dlib/CMake).
 - OpenCV contrib headless 5.1.0.95 e ONNX Runtime 1.32.0.
 
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install -r requirements-dev.txt
 .venv/bin/python scripts/init_secret.py
 .venv/bin/python scripts/download_models.py
 .venv/bin/uvicorn app.main:app --reload
@@ -89,10 +90,10 @@ navegador.
 
 O padrão é `FACE_MODEL=SFace`, engine `opencv-sface-yunet`, versão
 `SFace-YuNet-2026may`. YuNet fornece detecção e landmarks; SFace alinha a face,
-gera embedding normalizado e compara por distância Euclidiana. Com anti-spoof
-ligado, a captura também passa pela integração Dlib/FasNet. Um lock serializa
-inferência porque detector e sessões de modelo são compartilhados entre
-threads.
+gera embedding normalizado e compara por distância de cosseno. Com anti-spoof
+ligado, a captura também passa pelo MiniFASNet ONNX diretamente na bbox do
+YuNet. Um lock serializa inferência porque detector e sessões de modelo são
+compartilhados entre threads.
 
 Cada quadro é classificado contra o template mais próximo da mesma versão do
 engine. Para reconhecer, a identidade precisa passar o limiar e a margem; a
@@ -101,17 +102,18 @@ maioria dos quadros deve concordar. Caso falhe qualquer regra, o resultado é
 
 Valores provisórios no `.env.example`:
 
-| Grupo | Limiar | Variável |
-| --- | ---: | --- |
-| Adulto | 1.00 | `THRESHOLD_ADULT` |
-| Adolescente | 0.90 | `THRESHOLD_TEEN` |
-| Criança | 0.80 | `THRESHOLD_CHILD` |
+| Engine | Adulto | Adolescente | Criança |
+| --- | ---: | ---: | ---: |
+| `SFace` | 0.50 (`THRESHOLD_SFACE_ADULT`) | 0.48 (`THRESHOLD_SFACE_TEEN`) | 0.45 (`THRESHOLD_SFACE_CHILD`) |
+| `AuraFace` | 0.55 (`THRESHOLD_AURAFACE_ADULT`) | 0.52 (`THRESHOLD_AURAFACE_TEEN`) | 0.48 (`THRESHOLD_AURAFACE_CHILD`) |
 
-Margem inicial: `MATCH_MARGIN=0.05`. Esses limites ainda não foram calibrados
-por idade, população, câmera nem condições escolares. Não afirmar precisão
-superior a 96%. O LFW resultou em 163/225 (72,4%) conhecidas corretamente
-identificadas e 0/85 desconhecidas aceitas a limiar 1.00, com FasNet desligado
-para a comparação estática. Veja [docs/benchmark-lfw.md](docs/benchmark-lfw.md).
+Margens iniciais: `MATCH_MARGIN_SFACE=0.02` e `MATCH_MARGIN_AURAFACE=0.02`.
+Esses limites ainda não foram calibrados por idade, população, câmera nem
+condições escolares. Não afirmar precisão superior a 96%. No LFW (20
+identidades, `bg=true`, `prototype`, cosseno `0.50`), `SFace-YuNet` obteve
+186/225 (82,7%) ponta a ponta, 100% Rank-1 nos quadros válidos e 0/85
+desconhecidas aceitas, com FasNet desligado para a comparação estática. Veja
+[docs/benchmark-lfw.md](docs/benchmark-lfw.md).
 
 Ao mudar engine ou versão, não comparar embeddings antigos. A UI permite
 selecionar pessoas existentes e recapturar três fotos; a alteração substitui
@@ -144,6 +146,7 @@ amostra adequada, teste anti-spoof e alternativa sem biometria.
 
 Hashes/origens e notas de licença estão em [docs/modelos.md](docs/modelos.md).
 Não baixar pesos dentro de requisições. Provisionar com
-`scripts/download_models.py` e verificar `/health`. Revisar licença de cada
-arquivo de peso antes de distribuição ou produção. Confirmar APIs no pacote
-instalado e atualizar pinos em `requirements.txt` ao mudar dependências.
+`scripts/download_models.py` em `WEIGHTS_DIR` (padrão `data/weights/`) e
+verificar `/health`. Revisar licença de cada arquivo de peso antes de
+distribuição ou produção. Confirmar APIs no pacote instalado e atualizar pinos
+em `requirements.txt`/`requirements-dev.txt` ao mudar dependências.

@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.config import settings
-from app.engine.deepface_engine import face_engine
+from app.engine.face_engine import face_engine
 
 
 def main() -> None:

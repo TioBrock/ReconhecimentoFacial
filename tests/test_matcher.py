@@ -37,7 +37,7 @@ def test_rank_people_filters_engine_and_version_and_uses_cosine(monkeypatch):
     import numpy as np
     from app.matching.matcher import rank_people, invalidate_embedding_cache
     from app.storage.crypto import encrypt_embedding
-    from app.engine.deepface_engine import face_engine
+    from app.engine.face_engine import face_engine
 
     good = SimpleNamespace(id=11, engine=face_engine.name, model_version=face_engine.model_version,
                            embedding=encrypt_embedding([1.0, 0.0]))
@@ -55,7 +55,7 @@ def test_matching_aggregation_modes_are_available(monkeypatch):
     from app.config import settings
     from app.matching.matcher import rank_people, invalidate_embedding_cache
     from app.storage.crypto import encrypt_embedding
-    from app.engine.deepface_engine import face_engine
+    from app.engine.face_engine import face_engine
 
     templates = [SimpleNamespace(id=i + 1, engine=face_engine.name, model_version=face_engine.model_version,
         embedding=encrypt_embedding(vector)) for i, vector in enumerate(([1.0, 0.0], [0.8, 0.6]))]

@@ -24,7 +24,7 @@ persistidos no banco configurado) e a stack usa licenças open source permissiva
 
 ## Principais recursos
 
-- **Pipeline neural unificado (sem Dlib):**
+- **Pipeline neural unificado (OpenCV + ONNX Runtime):**
   - **YuNet** (`MIT`): detector facial único e 5 landmarks para alinhamento e pose (`roll`/`yaw`).
   - **SFace** (`Apache-2.0`, padrão, 128-dim) e **AuraFace-v1** (`Apache-2.0`, opcional, 512-dim).
   - **MiniFASNetV2 + MiniFASNetV1SE ONNX**: anti-spoofing (*fail-closed*) usando diretamente a bounding box do YuNet.
@@ -60,6 +60,10 @@ cd ReconhecimentoFacial
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
+
+`requirements.txt` contém apenas o runtime e usa wheels pré-compilados (sem
+compilação C++). Para rodar testes localmente, instale também
+`requirements-dev.txt`.
 
 ### 3. Configurar segredos e banco (`.env`)
 
@@ -100,8 +104,10 @@ que usar o PostgreSQL deve ter exatamente a mesma `EMBEDDING_ENCRYPTION_KEY`.
 .venv/bin/python scripts/download_models.py --model auraface
 ```
 
-Os pesos ficam em `data/.deepface/weights/` (ignorado pelo Git). Nenhum peso é
-baixado durante requisições HTTP.
+Os pesos ficam em `WEIGHTS_DIR` (padrão `data/weights/`, ignorado pelo Git).
+Nenhum peso é baixado durante requisições HTTP. Em deploy na nuvem, execute
+`scripts/download_models.py` no build/start ou monte um disco persistente com
+esses arquivos antes de iniciar a API.
 
 ### 5. Iniciar a API
 
@@ -170,6 +176,7 @@ Para operação atrás do Íris, defina `ENABLE_ADMIN_UI=false` e, se desejado,
 | `DEFAULT_SCHOOL_ID` | `default` | Escola usada pela chave mestra quando `X-School-Id` não é enviado |
 | `ENABLE_ADMIN_UI` | `true` | Serve `/` e `/admin`; definir `false` na nuvem |
 | `ENABLE_DOCS` | `true` | Serve `/docs`, `/redoc` e `/openapi.json`; definir `false` se não desejar expor o schema |
+| `WEIGHTS_DIR` | `data/weights` | Diretório dos pesos ONNX (YuNet, SFace/AuraFace e MiniFASNet) |
 | `FACE_MODEL` | `SFace` | `SFace` (padrão) ou `AuraFace` (opcional) |
 | `REQUIRE_ANTI_SPOOFING` | `true` | Exige MiniFASNet ONNX em toda captura |
 | `ALLOW_NON_ADULT_BIOMETRICS` | `false` | Bloqueia cadastro de menores por padrão |
@@ -191,10 +198,11 @@ Para operação atrás do Íris, defina `ENABLE_ADMIN_UI=false` e, se desejado,
 ### Suite de testes automatizados
 
 ```bash
+.venv/bin/python -m pip install -r requirements-dev.txt
 .venv/bin/pytest -q
 ```
 
-Cobre cifragem Fernet, matching vetorizado/cache, paridade numérica do
+Cobre cifragem Fernet, matching vetorizado/cache, agregação e fail-closed do
 MiniFASNet ONNX, iluminação adaptativa, migrações idempotentes (SQLite e
 PostgreSQL), normalização de `DATABASE_URL`, cópia SQLite → PostgreSQL e fluxo
 completo da API (menores/consentimento, revogação, troca atômica de 5 fotos,

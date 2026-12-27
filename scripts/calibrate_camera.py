@@ -24,7 +24,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.config import settings
-from app.engine.deepface_engine import FaceEngine
+from app.engine.face_engine import FaceEngine
 
 EXTENSIONS = {".jpg", ".jpeg", ".png"}
 
@@ -265,11 +265,11 @@ def main() -> None:
     if not args.dataset.is_dir():
         raise SystemExit(f"Diretório não encontrado: {args.dataset}")
 
-    weights = Path(settings.deepface_home) / ".deepface" / "weights"
+    weights = settings.weights_path
     report = {"dataset": str(args.dataset), "results": []}
     for raw_name in [m.strip() for m in args.models.split(",") if m.strip()]:
         if raw_name.lower() == "auraface" and not (weights / "glintr100.onnx").is_file():
-            print("Ignorando AuraFace: glintr100.onnx ausente em data/.deepface/weights/.")
+            print(f"Ignorando AuraFace: glintr100.onnx ausente em {weights}.")
             continue
         thr = settings.threshold_sface_adult if raw_name.lower() == "sface" else settings.threshold_auraface_adult
         margin = settings.match_margin_sface if raw_name.lower() == "sface" else settings.match_margin_auraface

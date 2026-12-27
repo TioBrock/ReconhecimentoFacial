@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api.auth import Auth
 from app.config import settings
-from app.engine.deepface_engine import face_engine
+from app.engine.face_engine import face_engine
 from app.storage.crypto import decrypt_embedding, encrypt_embedding
 from app.storage.database import get_db
 from app.storage.models import Attendance, FaceTemplate, PendingFaceTemplate, Person, RecognitionEvent

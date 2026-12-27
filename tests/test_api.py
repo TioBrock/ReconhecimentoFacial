@@ -11,7 +11,7 @@ from app.api import people as people_api
 from app.api import recognition as recognition_api
 from app.api.auth import hash_api_key
 from app.config import settings
-from app.engine.deepface_engine import FaceAnalysis, face_engine
+from app.engine.face_engine import FaceAnalysis, face_engine
 from app.main import app
 from app.matching.matcher import invalidate_embedding_cache
 from app.storage.crypto import encrypt_embedding

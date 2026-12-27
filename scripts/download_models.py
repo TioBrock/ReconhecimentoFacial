@@ -7,7 +7,7 @@ from urllib.request import urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.engine.deepface_engine import face_engine
+from app.engine.face_engine import face_engine
 from app.config import settings
 
 
@@ -35,7 +35,7 @@ FASNET_MODELS = (
 
 
 def ensure_model(filename: str, url: str, expected_sha256: str) -> None:
-    target = Path(settings.deepface_home) / ".deepface" / "weights" / filename
+    target = settings.weights_path / filename
     if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == expected_sha256:
         return
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -55,19 +55,18 @@ def main() -> None:
     parser.add_argument("--model", choices=["sface", "auraface"], default=None,
                         help="Override FACE_MODEL when downloading weights")
     args = parser.parse_args()
-    model_name = (args.model or settings.face_model).lower()
-    if model_name in {"sface", "auraface"}:
-        selected = SFACE_MODELS[:2] if model_name == "sface" else (SFACE_MODELS[1], SFACE_MODELS[2])
-        for filename, url, digest in selected:
-            ensure_model(filename, url, digest)
+    model_name = args.model or settings.face_model_key
+    selected = SFACE_MODELS[:2] if model_name == "sface" else (SFACE_MODELS[1], SFACE_MODELS[2])
+    for filename, url, digest in selected:
+        ensure_model(filename, url, digest)
     if settings.require_anti_spoofing:
         for filename, url, digest in FASNET_MODELS:
             ensure_model(filename, url, digest)
-    if args.model is None or args.model.lower() == settings.face_model.lower():
+    if args.model is None or model_name == settings.face_model_key:
         face_engine.warmup()
-        print(f"{face_engine.model_version} e os componentes configurados carregados em data/.deepface/weights.")
+        print(f"{face_engine.model_version} e os componentes configurados carregados em {settings.weights_path}.")
     else:
-        print(f"Pesos para {args.model} verificados em data/.deepface/weights.")
+        print(f"Pesos para {args.model} verificados em {settings.weights_path}.")
 
 
 if __name__ == "__main__":

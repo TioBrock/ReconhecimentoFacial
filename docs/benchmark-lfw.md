@@ -13,8 +13,8 @@
 
 | Pipeline | Modo / Agregação | Acertos (ponta a ponta) | Rank-1 (válidos) | CAR (válidos) | Nome errado | Falsos aceites (desc.) | Folga (`min_imp − max_gen`) | `EER` (válidos) | Latência `p50 / p95` (sem FasNet) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Dlib + FasNet (legado) | Euclidiana `0.50` | 126/225 (56,0%) | — | — | — | 1/85 (1,2%) | — | — | 234,7 / 267,6 ms *(com FasNet)* |
-| `deepface-sface` (legado) | Euclidiana `1.00` | 78/225 (34,7%) | — | — | — | 16/100 (16%) | — | — | 189,7 / 224,9 ms |
+| Dlib + FasNet (legado removido) | Euclidiana `0.50` | 126/225 (56,0%) | — | — | — | 1/85 (1,2%) | — | — | 234,7 / 267,6 ms *(com FasNet)* |
+| `deepface-sface` (legado removido) | Euclidiana `1.00` | 78/225 (34,7%) | — | — | — | 16/100 (16%) | — | — | 189,7 / 224,9 ms |
 | `SFace-YuNet` (baseline anterior) | estrito, `max`, L2 `1.00` | 163/225 (72,4%) | 166/166 (100%) | 163/166 (98,2%) | 0 | 0/85 | +0,004 (L2) | — | 7,1 / 8,0 ms |
 | **`SFace-YuNet` (v2)** | estrito, `max`, cos `0.50` | 161/225 (71,6%) | 164/164 (100%) | 161/164 (98,2%) | 0 | 0/85 | +0,0218 | 0,00% | **6,1 / 8,5 ms** |
 | **`SFace-YuNet` (v2)** | `bg=true`, **`prototype`**, cos `0.50` | **186/225 (82,7%)** | **188/188 (100%)** | **186/188 (98,9%)** | 0 | 0/85 | **+0,1342** | 0,00% | **6,5 / 7,7 ms** |
@@ -42,11 +42,11 @@ A transformação afim por 5 landmarks do YuNet (`[[38.2946, 51.6963], [73.5318,
 
 *\*O limiar zero-FA da metade de calibração (`0,5612`) foi permissivo demais na metade de teste; por isso o padrão operacional permanece conservador em `0.50` (`0/85` falsos aceites em todo o split; em `0.55`, `prototype` atingiu `3.496/3.508 = 99,66%` com `0/85`, enquanto `max` aceitou `2/85`). Ainda há sobreposição de outliers (`max_genuine = 0,9599` em `prototype` contra `min_impostor = 0,5536`), reforçando que rejeição por qualidade e consenso entre quadros continuam indispensáveis.*
 
-## 3. Latência em CPU com MiniFASNet direto na bbox do YuNet (sem Dlib)
+## 3. Latência em CPU com MiniFASNet direto na bbox do YuNet (ONNX Runtime)
 
 Medido em 60 imagens LFW (`REQUIRE_ANTI_SPOOFING=true`, `ORT_INTRA_OP_THREADS=4`, CPU 12 cores), apenas para custo computacional (não mede eficácia anti-spoof):
 
-| Pipeline | Latência `p50` | Latência `p95` | Comparação com Dlib + FasNet legado (`234,7 / 267,6 ms`) |
+| Pipeline | Latência `p50` | Latência `p95` | Comparação com fluxo legado anterior (`234,7 / 267,6 ms`) |
 | --- | ---: | ---: | ---: |
 | **`SFace + YuNet + MiniFASNet` (ONNX)** | **15,2 ms** | **17,4 ms** | **~15,4× mais rápido** |
 | **`AuraFace-v1 + YuNet + MiniFASNet` (ONNX)** | **112,0 ms** | **132,4 ms** | **~2,1× mais rápido** |

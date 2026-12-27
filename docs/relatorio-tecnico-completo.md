@@ -67,7 +67,7 @@ system:
 │   │   ├── people.py            # CRUD, consentimento LGPD/revogação, cadastro atômico 5 fotos
 │   │   └── recognition.py       # /recognize (rajada + fusão híbrida), /attendance, /attendance/export
 │   ├── engine/
-│   │   ├── deepface_engine.py   # FaceEngine: YuNet, alinhamento, qualidade, MiniFASNet ONNX, SFace/AuraFace, Flip TTA
+│   │   ├── face_engine.py       # FaceEngine: YuNet, alinhamento, qualidade, MiniFASNet ONNX, SFace/AuraFace, Flip TTA
 │   │   └── illumination.py      # Normalização adaptativa LAB (gamma puro para detecção/anti-spoof; denoise+gamma+CLAHE no rosto)
 │   ├── matching/
 │   │   └── matcher.py           # Cosseno vetorizado NumPy, cache LRU de decifragem, prototype/max/topk_mean, classify, consensus
@@ -91,17 +91,18 @@ system:
 │   ├── conftest.py
 │   ├── test_api.py              # Fluxo HTTP, troca atômica, fusão híbrida, menores/consentimento, revogação, CSV, cascata
 │   ├── test_crypto.py           # Cifragem/decifragem Fernet
-│   ├── test_fasnet_parity.py    # Paridade numérica exata do MiniFASNet ONNX vs. referência
+│   ├── test_fasnet.py           # Agregação, decisão e fail-closed do MiniFASNet ONNX
 │   ├── test_illumination.py     # Preservação de luz ideal e correção de escuro/estourado
 │   ├── test_matcher.py          # Cosseno, cache, agregações, margem, filtro por versão de engine
 │   └── test_migrations.py       # Migrações idempotentes preservando dados
 ├── docs/                        # Documentação operacional, benchmark, licenças, LGPD e este relatório
 ├── .env.example                 # Contrato documentado das variáveis de ambiente
-├── requirements.txt             # Dependências fixadas da aplicação
+├── requirements.txt             # Dependências fixadas de runtime (sem compilação C++)
+├── requirements-dev.txt         # Dependências de desenvolvimento e testes
 └── requirements-eval.txt        # Dependências adicionais de avaliação local
 ```
 
-> **Diretórios ignorados pelo Git:** `data/` (banco SQLite de fallback `attendance.db`, pesos ONNX em `data/.deepface/weights/`, splits LFW e relatórios JSON), `.env` (segredos locais).
+> **Diretórios ignorados pelo Git:** `data/` (banco SQLite de fallback `attendance.db`, pesos ONNX em `data/weights/`, splits LFW e relatórios JSON), `.env` (segredos locais).
 
 ---
 
@@ -112,9 +113,9 @@ system:
 ```mermaid
 flowchart LR
     Client["Cliente / Integrador HTTP (ou Demo Web)"] -->|"X-API-Key + JPEG/PNG em memória"| API["FastAPI (app/api/)"]
-    API --> Engine["FaceEngine (app/engine/deepface_engine.py)"]
+    API --> Engine["FaceEngine (app/engine/face_engine.py)"]
     Engine --> Illum["Illumination (app/engine/illumination.py)"]
-    Engine --> Models["Pesos Locais ONNX (data/.deepface/weights/)"]
+    Engine --> Models["Pesos Locais ONNX (WEIGHTS_DIR, padrão data/weights/)"]
     API --> Matcher["Matcher NumPy + Cache LRU (app/matching/matcher.py)"]
     Matcher --> Crypto["Fernet Crypto (app/storage/crypto.py)"]
     API --> DB[("PostgreSQL/SQLite + SQLAlchemy (app/storage/models.py)")]
@@ -168,7 +169,7 @@ Treinar uma CNN assim do zero exige milhões de imagens rotuladas de centenas de
   - `face[8:10]`: ponta do nariz
   - `face[10:12]`: canto direito da boca
   - `face[12:14]`: canto esquerdo da boca
-- **Substituição do Dlib:** anteriormente o fluxo rodava YuNet e depois Dlib apenas para alimentar o MiniFASNet (~150–230 ms extras por imagem e risco de divergência de bounding box). Hoje o YuNet é o **detector único** de todo o sistema.
+- **Detector único:** o fluxo legado com Dlib foi removido; o YuNet é o **detector único** de todo o sistema e sua bbox alimenta diretamente o MiniFASNet ONNX (~150–230 ms economizados por imagem e sem risco de divergência de bounding box).
 
 ### 4.3 Regra de múltiplos rostos e modo `ALLOW_BACKGROUND_FACES`
 - **No cadastro (`/people/{id}/faces`):** sempre **estrito** (`allow_background_faces=False`) — exige exatamente 1 rosto no quadro.
@@ -224,7 +225,7 @@ Calculadas sobre o rosto alinhado em tons de cinza (`gray`) e na ROI central `in
   Aprovado somente se $\text{label} = 1$ (classe *real*) **e** $\text{score} \ge \text{ANTI\_SPOOF\_MIN\_SCORE}$ (padrão `0.50`).
 - **Desacoplamento de CLAHE (decisão baseada em experimento):** o MiniFASNet **nunca** recebe imagem com CLAHE ou filtro bilateral. Quando a iluminação é ideal, recebe a imagem bruta; quando extrema (`illum_mode != "raw"`), recebe apenas **gamma puro LAB**.
 - **Política *fail-closed*:** qualquer exceção na sessão ONNX (`RuntimeError`) retorna HTTP `503`; qualquer reprovação de vivacidade retorna prefixo `ANTI_SPOOF:` e **aborta imediatamente** o `/recognize` com HTTP `422` (`reason_code: "anti_spoof_failed"`), mesmo que outros quadros da rajada tenham passado.
-- **Paridade verificada:** `tests/test_fasnet_parity.py` confirma igualdade numérica (`abs=1e-7`) contra `deepface.models.spoofing.onnx.FasNet.Fasnet.analyze` para a mesma bounding box do YuNet.
+- **Testes de regressão:** `tests/test_fasnet.py` cobre a agregação dos dois modelos ONNX, o recorte 80×80 e a política fail-closed sem depender de bibliotecas externas de reconhecimento facial.
 
 ### 4.9 Extração de embeddings e **Horizontal-Flip TTA**
 - **SFace (padrão):** CNN leve via `cv2.FaceRecognizerSF.feature(aligned)` → vetor `float32` de **128 dimensões**.
@@ -433,8 +434,8 @@ erDiagram
 
 | Pipeline | Acertos (ponta a ponta) | Rank-1 (válidos) | CAR (válidos) | Nome errado | Falsos aceites | Folga (`min_imp − max_gen`) | Latência `p50 / p95` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Dlib + FasNet (legado) | 126/225 (56,0%) | — | — | — | 1/85 | — | 234,7 / 267,6 ms *(c/ FasNet)* |
-| `deepface-sface` (legado) | 78/225 (34,7%) | — | — | — | 16/100 | — | 189,7 / 224,9 ms |
+| Dlib + FasNet (legado removido) | 126/225 (56,0%) | — | — | — | 1/85 | — | 234,7 / 267,6 ms *(c/ FasNet)* |
+| `deepface-sface` (legado removido) | 78/225 (34,7%) | — | — | — | 16/100 | — | 189,7 / 224,9 ms |
 | `SFace-YuNet` v1 (estrito, `max`, L2 `1.00`) | 163/225 (72,4%) | 100% | 98,2% | 0 | 0/85 | +0,004 (L2) | 7,1 / 8,0 ms *(s/ FasNet)* |
 | `SFace-YuNet` v2 (`bg=true`, `prototype`, cos `0.50`) | **186/225 (82,7%)** | **100%** (188/188) | **98,9%** (186/188) | 0 | 0/85 | **+0,1342** | **6,5 / 7,7 ms** *(s/ FasNet)* |
 | `AuraFace-v1` v2 (`bg=true`, `prototype`, cos `0.40`*) | 154/225 (68,4%) | 100% (188/188) | 81,9%* | 0 | 0/85 | +0,0794 | 117,5 / 119,7 ms *(s/ FasNet)* |
@@ -470,7 +471,7 @@ erDiagram
 *\*Descontadas apenas as fotos do LFW com duas pessoas próximas lado a lado.*
 
 - **Comparativo `SFace` vs. `AuraFace-v1` (mesmo modo adaptativo, limiar `0.55` no AuraFace):** `AuraFace-v1` teve desempenho **inferior** em luz difícil (`low_light`: `89,5%` com `FA=1` vs. `97,1%` `FA=0` do SFace; `very_low_light`: `74,8%` vs. `87,4%`; `backlit`: `87,7%` vs. `93,2%`) e custo **~4–5× maior** em CPU.
-- **Latência final em CPU com TUDO ligado (`SFace + YuNet + MiniFASNet + Adaptativo + Flip TTA`, `ORT_INTRA_OP_THREADS=4`, 60 imagens):** **`17,7 ms (p50) / 19,8 ms (p95)`** (~13,3× mais rápido que o legado Dlib + FasNet).
+- **Latência final em CPU com TUDO ligado (`SFace + YuNet + MiniFASNet + Adaptativo + Flip TTA`, `ORT_INTRA_OP_THREADS=4`, 60 imagens):** **`17,7 ms (p50) / 19,8 ms (p95)`** (~13,3× mais rápido que o fluxo legado anterior).
 - **Fusão multi-quadro (`hybrid`, rajada de 5 quadros com jitter de luz/blur, `n=207`):** reduziu `gen_p95` de `0,3550` para **`0,3373`**, mantendo `wr=0`, `FA=0` e `imp_min=0,6012`.
 - **Limitações físicas e biométricas conhecidas:**
   - **Gêmeos idênticos:** modelos faciais 2D **não** distinguem gêmeos monozigóticos com confiabilidade; o sistema protege contra erro via `MATCH_MARGIN`, exigindo alternativa não biométrica.
@@ -493,7 +494,7 @@ erDiagram
 ## 11. Licenças open source e conformidade jurídica (LGPD / ECA)
 
 ### 11.1 Auditoria resumida de software e pesos
-- **Pacotes Python (`requirements.txt`):** todos permissivos (`MIT`, `BSD-3-Clause`, `Apache-2.0`, `Boost Software License`). Nenhum pacote `GPL`/`AGPL`.
+- **Pacotes Python (`requirements.txt`):** todos permissivos (`MIT`, `BSD-3-Clause`, `Apache-2.0`, `Boost Software License`), com wheels pré-compilados no Python 3.14. Nenhum pacote `GPL`/`AGPL`; DeepFace, Dlib e CMake não são dependências de runtime.
 - **Pesos permitidos:** `YuNet` (`MIT`), `SFace` (`Apache-2.0`), `AuraFace-v1 glintr100.onnx` (`Apache-2.0`), `MiniFASNetV2/V1SE` (código `Apache-2.0`; direitos específicos dos arquivos de pesos e proveniência dos dados de treino devem passar por revisão jurídica antes de comercialização/implantação — detalhes e hashes SHA-256 em [modelos.md](modelos.md)).
 - **Bloqueados por licença não comercial:** `InsightFace` (`buffalo_l`, `antelopev2`, `scrfd_10g_bnkps.onnx`), `AdaFace`, `EdgeFace` oficial (`CC BY-NC-SA 4.0`), `FaceNet512` (VGGFace2/CASIA) e `InspireFace`.
 
@@ -512,10 +513,10 @@ erDiagram
 
 ## 12. Qualidade verificada e pendências para produção
 
-### 12.1 Testes automatizados atuais (`19 passed`)
+### 12.1 Testes automatizados atuais (`36 passed`, `2 skipped` sem `TEST_POSTGRES_URL`)
 - `tests/test_crypto.py`: cifragem/decifragem Fernet.
 - `tests/test_matcher.py`: distância de cosseno, cache LRU, agregações (`max`, `prototype`, `topk_mean`), margem, filtro estrito por `engine`/`model_version`.
-- `tests/test_fasnet_parity.py`: paridade exata do MiniFASNet ONNX direto vs. implementação de referência.
+- `tests/test_fasnet.py`: agregação dos scores MiniFASNet ONNX, recorte 80×80, rejeição de spoof e fail-closed em erro de inferência.
 - `tests/test_illumination.py`: preservação de luz ideal (`raw`) e normalização de escuro/estourado.
 - `tests/test_migrations.py`: idempotência das migrações SQLite/PostgreSQL (`model_version`, colunas LGPD e isolamento por escola) preservando registros.
 - `tests/test_api.py`: menores bloqueados, exigência de consentimento do responsável, rejeição de `titular_adulto` para menores, revogação com limpeza biométrica, troca atômica de 5 fotos, inconsistência intra-identidade, fusão `hybrid` contra rajada mista, anti-spoof *fail-closed*, presença única/dia, CSV escapado contra *formula injection* e exclusão em cascata.

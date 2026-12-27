@@ -37,7 +37,7 @@ env_path.write_text(
     f"API_KEY={secrets.token_urlsafe(32)}\n"
     f"EMBEDDING_ENCRYPTION_KEY={Fernet.generate_key().decode('ascii')}\n"
     f"DATABASE_URL={database_url}\n"
-    f"DEEPFACE_HOME={root / 'data'}\n",
+    f"WEIGHTS_DIR={root / 'data' / 'weights'}\n",
     encoding="utf-8",
 )
 os.chmod(env_path, 0o600)

@@ -1,12 +1,12 @@
 # Relatório geral do sistema
 
 **Atualizado:** 22/12/2026  
-**Estado geral:** protótipo local evoluído (engine ONNX sem Dlib, quiosque e painel administrativo separados); ainda **não** aprovado para implantação escolar real.
+**Estado geral:** protótipo local evoluído (engine OpenCV/ONNX com YuNet único, quiosque e painel administrativo separados); ainda **não** aprovado para implantação escolar real.
 
 ## 1. Resumo executivo
 
 O projeto concluiu a reestruturação técnica para eliminar o gargalo de dupla
-detecção (Dlib + YuNet), melhorar o matching open-set (`prototype` com
+detecção do fluxo legado, melhorar o matching open-set (`prototype` com
 similaridade de cosseno vetorizada e cache em memória), tornar o cadastro
 atômico com checagem intra-identidade e separar completamente a experiência de
 entrada (`/`) da administração (`/admin`).
@@ -18,7 +18,7 @@ consultas, 85 identidades desconhecidas)** com `SFace-YuNet-2026may`,
 - **Aceites corretos (quadros válidos, limiar `0.50`):** **99,20%** (`3.480/3.508`), `1` nome errado, `0/85` desconhecidos aceitos.
 - **Aceites corretos (ponta a ponta, incluindo rejeições de fundo/blur/tamanho):** **85,63%** (`3.480/4.064`).
 - **`EER` condicional (válidos):** **0,17%**.
-- **Latência CPU com `MiniFASNet` direto na bbox do YuNet (sem Dlib):** **15,2 ms (p50) / 17,4 ms (p95)** — cerca de **15,4× mais rápido** que o fluxo legado Dlib + FasNet (`234,7 / 267,6 ms`).
+- **Latência CPU com `MiniFASNet` direto na bbox do YuNet (ONNX Runtime):** **15,2 ms (p50) / 17,4 ms (p95)** — cerca de **15,4× mais rápido** que o fluxo legado anterior (`234,7 / 267,6 ms`).
 
 Esses resultados **não** equivalem à validação escolar acima de 96%: LFW contém
 retratos estáticos, tem apenas `N = 85` identidades desconhecidas e não testa
@@ -26,11 +26,11 @@ vivacidade, câmera final nem população real.
 
 ## 2. Principais melhorias implementadas nesta revisão
 
-1. **Engine ONNX unificada (`app/engine/deepface_engine.py`):**
+1. **Engine ONNX unificada (`app/engine/face_engine.py`):**
    - YuNet único para detecção, alinhamento, checagem de pose (`yaw`/`roll`) e
      envio da bbox ao MiniFASNet ONNX (`2.7_80x80_MiniFASNetV2.onnx` e
-     `4_0_0_80x80_MiniFASNetV1SE.onnx`), validado com paridade numérica exata
-     contra a implementação de referência (`tests/test_fasnet_parity.py`).
+     `4_0_0_80x80_MiniFASNetV1SE.onnx`), com agregação e fail-closed cobertos
+     por `tests/test_fasnet.py`.
    - Suporte opcional a `AuraFace-v1` (`glintr100.onnx`, Apache-2.0) com
      alinhamento afim 5 pontos verificado (diferença média absoluta `0.000` vs.
      `cv2.FaceRecognizerSF.alignCrop`). `SFace` permanece padrão por ser ~7,4×
@@ -63,12 +63,14 @@ vivacidade, câmera final nem população real.
      vídeo espelhado, miniaturas em memória e cancelamento seguro) e
      **Diagnóstico** (`/health` sem segredos + aviso LGPD/licenças).
 4. **Licenças open source e testes:**
-   - Todos os pacotes instalados em `requirements.txt` possuem licenças
-     permissivas (`MIT`, `BSD-3-Clause`, `Apache-2.0`, `Boost`). Nenhum peso
+   - Todos os pacotes de runtime em `requirements.txt` possuem licenças
+     permissivas (`MIT`, `BSD-3-Clause`, `Apache-2.0`, `Boost`) e usam wheels
+     pré-compilados; DeepFace, Dlib e CMake não fazem parte das dependências.
+     Nenhum peso
      `InsightFace`, `AdaFace`, `EdgeFace`, `FaceNet512` ou `InspireFace` é
      usado. Veja [modelos.md](modelos.md).
-   - Suite `pytest` cobre matching, cosseno, migrações SQLite/PostgreSQL, cópia SQLite→PostgreSQL, paridade
-     MiniFASNet e fluxo de API (menores bloqueados, troca atômica, falha
+   - Suite `pytest` cobre matching, cosseno, migrações SQLite/PostgreSQL, cópia SQLite→PostgreSQL, lógica fail-closed
+     do MiniFASNet e fluxo de API (menores bloqueados, troca atômica, falha
      intra-identidade, anti-spoof fail-closed, CSV escapado e exclusão em
      cascata).
 
